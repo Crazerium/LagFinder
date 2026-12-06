@@ -2,6 +2,9 @@ package lagfinder.mixins;
 
 import java.util.function.BooleanSupplier;
 
+import net.minecraft.server.level.ServerChunkCache;
+import net.minecraft.util.thread.BlockableEventLoop;
+
 import org.spongepowered.asm.mixin.Mixin;
 
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
@@ -11,14 +14,13 @@ import lagfinder.core.Category;
 import lagfinder.core.ProfileSession;
 import lagfinder.core.ServerPart;
 
-/** Times the server's tick waiting for a chunk it needs to be loaded or generated. */
-@Mixin(targets = "net.minecraft.server.level.ServerChunkCache$MainThreadExecutor")
+@Mixin(BlockableEventLoop.class)
 public abstract class MixinChunkWaits {
 
     @WrapMethod(method = "managedBlock")
     private void lagfinder$timeWait(BooleanSupplier done, Operation<Void> original) {
-        ProfileSession session = ProfileSession.current();
-        if (session == null) {
+        ProfileSession session = ProfileSession.currentServer();
+        if (session == null || getClass().getEnclosingClass() != ServerChunkCache.class) {
             original.call(done);
             return;
         }

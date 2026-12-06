@@ -205,7 +205,7 @@ public abstract class ScaledScreen extends Screen {
     }
 
     @Override
-    public void renderBackground(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {}
+    public void renderBackground(GuiGraphics graphics) {}
 
     /** Draws the screen in its own GUI pixels; the default draws the buttons. */
     public void drawScaled(int mouseX, int mouseY, float partialTicks) {
@@ -261,7 +261,7 @@ public abstract class ScaledScreen extends Screen {
     }
 
     @Override
-    public final boolean mouseScrolled(double screenX, double screenY, double scrollX, double scrollY) {
+    public final boolean mouseScrolled(double screenX, double screenY, double scrollY) {
         Mouse.wheel(scrollY, screenX, screenY);
         try {
             handleMouseInput();

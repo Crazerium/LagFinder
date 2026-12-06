@@ -1,20 +1,19 @@
 # LagFinder
 
-A lag profiler for Minecraft 1.7.10 (GTNH), in the spirit of LagGoggles and Spark, with the look of
+A lag profiler for Minecraft, in the spirit of LagGoggles and Spark, with the look of
 [Wayfarer's Map](https://github.com/evgengoldwar/Wayfarer-s-Map).
 
 Press **L** to open it.
 
-## This branch: NeoForge 1.21.1 (ATM10)
+## Forge 1.20.1 for GregTech Odyssey
 
-`neoforge-1.21.1` is the port to NeoForge 1.21.1 (All the Mods 10). Its first version has the server **TPS** scan
-and the report window; the sections below describe the 1.7.10 mod, and what is not listed here is not ported yet.
+This branch builds LagFinder for Minecraft 1.20.1 and Forge 47.4.20 using the official Mojang mappings.
 
 - **Server – TPS**: block entities, entities (riders apart), mobs' path searches, scheduled and random block and fluid
   ticks, neighbor updates (redstone, pipes...) per block and chunk, every
   listener of the game's event bus, world tasks (mob spawning, chunk tickets, unloading and saving, the random tick
   sweep, weather, raids), the server's own work (network, player list, datapack functions, chunks sent, entity
-  tracking, waiting for chunks, autosave) and **AE2 networks** (AE2 19.x): each grid named by its controller's place
+  tracking, waiting for chunks, autosave) and **AE2 networks** (AE2 15.x, including the GTO builds): each grid named by its controller's place
   and node count, the machines it ticked by kind and place, and its services (channels, crafting, storage, energy...).
   Each thing counts only its own time. Full or light (one tick in four) scans.
 - **Methods**: samples the server thread every few milliseconds, like Spark, and opens the call tree when it ends:
@@ -36,22 +35,27 @@ and the report window; the sections below describe the 1.7.10 mod, and what is n
   spikes, search and sort, cards per instance with **Teleport**, **Highlight** (outline through walls, a beam and the
   HUD) and **Copy**, the TPS graph with the picked thing's load, and a click on the graph for what lagged then.
 - Install on the server and on the clients that scan. The channel is optional: players without the mod join as usual.
-- Permissions go through NeoForge's PermissionAPI: `lagfinder.scan` and `lagfinder.teleport`, by default operators
+- Permissions go through Forge's PermissionAPI: `lagfinder.scan` and `lagfinder.teleport`, by default operators
   and the owner of a single player world. A permission plugin such as LuckPerms can grant them to ranks when it is
-  the server's permission handler (`permissionHandler` in `config/neoforge-server.toml`). Server settings are in
+  the server's permission handler (`permissionHandler` in the world's `serverconfig/forge-server.toml`). Server settings are in
   `serverconfig/lagfinder-server.toml` of the world (teleport, longest scan, spike threshold, light scan rate).
-- Not ported yet: the client FPS scan and the GregTech / EnderIO / OpenComputers compat. Lighting and terrain
-  generation run off the server thread in 1.21; the tick waiting for chunks shows as "Waiting for chunks".
+- GTCEu machines appear under Tile Entities when they tick through a block entity or through GTO's server
+  tick subscriptions. Steady reports include activity for machines with recipe logic.
+
+## Building and testing
+
+Run `gradlew.bat clean build` with JDK 17. Install `build/libs/lagfinder-2.0.0.jar`, which includes MixinExtras.
+Use `runServer` or `runClient` to test with a fresh world. For a curated set of mapped Forge dev mods, pass
+`-PdevMods=<folder>`. To compile against a local GTO AE2 jar, pass `-Pae2Jar=<file> -PjavaVersion=21`
+with JDK 21 installed. The LagFinder jar still targets Java 17.
 
 ## Scanning
 
 - **Server – TPS**: every tile entity, entity, scheduled/random block tick, event handler, Applied Energistics 2
   network and world on the server, measured tick by tick. Each thing is counted for its own time only: what is
   measured inside it (an event a tile entity posts, the AE2 networks AE2's tick handler ticks) is counted where it
-  belongs, not twice. A tile entity reloaded with its chunk stays the same thing in the report. Needs LagFinder on the server and operator rights (the owner of a single player world
-  always may).
-- **Client – FPS**: block renderers (TESR), entity renderers, chunk section rebuilds, client event handlers and the
-  client world's own ticks, measured frame by frame. Works on any server. The window closes while it runs.
+  belongs. A block entity reloaded with its chunk stays the same entry in the report. Server scans require
+  LagFinder on the server and the `lagfinder.scan` permission.
 - **Methods**: samples the server's or the client's thread, like Spark, and opens the call tree when it ends (see
   below).
 - **Objects**: counts the objects in the heap by class a few times along the scan and opens the memory window when
@@ -62,8 +66,7 @@ and the report window; the sections below describe the 1.7.10 mod, and what is n
 **Where** picks the side for Methods, Objects and Allocations: **Server**, **Client** or **Both** at once. With Both
 the two sides are added up into one report, opened in the usual window: one call tree of both threads, the objects
 of both heaps, what both threads created. In single player both sides run in the same Java, so the heap and all
-threads' allocations are counted once there. Server – TPS and Client – FPS always scan one side, so Both is off for
-them.
+threads' allocations are counted once there. Server TPS and Steady scans run on the server.
 
 Pick the kind of scan with a click on its card or with its number (**1**–**5**). Pick the duration on the slider (marks at 10 s, 30 s, 1, 2, 5 and 10 min; a click on a mark picks it) or type it in
 the box next to it: `45`, `90s`, `2m`, `1m 30s`, `1:30` (5 s to 1 h; the server may allow less). A progress bar shows
@@ -85,12 +88,9 @@ delete it (click again to confirm), or delete all shown at once; **Open folder**
   controller is (or that it has none) and how many nodes it has. Under it, the machines it ticked by kind (interfaces,
   import/export buses, molecular assemblers, add-ons' parts...) with their places, to open as cards, teleport to and
   highlight, and the network's own work: channels, crafting, storage, energy...
-- **Networks: pipes, cables, ME** (with GregTech, EnderIO or AE2 on the server): a summary by network. Every network
-  of GregTech cables, item pipes and fluid pipes, every EnderIO conduit network (energy, items, fluids, redstone,
-  ME...) and every AE2 ME network (all its cables and devices) is a card of its own with all the network took - its own tick, its pipes' ticks, item route searches, energy sent into
-  it - and how many blocks it has; its highlight outlines all of them. The pipes themselves keep their time in Tile
-  Entities, pipe by pipe (and ME networks in AE2 Networks, device by device and channels, crafting, storage...), so
-  this tab is a second look at the same time, like Worlds, and is not added to the others.
+- **Networks: pipes, cables, ME** includes a summary card for each measured AE2 network. The card shows the
+  network's total time and size and can highlight its blocks. The time also appears under **AE2 Networks**,
+  broken down by device and service.
 - A tree per tab: **mod → kind (e.g. Electric Blast Furnace)**, with the average time per tick and the worst single
   tick. Each kind with things in the world has a button with how many there are (e.g. 10 spawners): it opens them
   all as cards. Sort by average, by peak or by how often it spiked, and search by mod, name, class or coordinates
@@ -177,13 +177,13 @@ bytes add up to about all the game allocated. It costs very little and never sto
 - Only the scanned thread (server or client), or **all threads** of the game (chunk loading, networking...).
 - Sort **by size**, **by name** or **by mod**; search by type, class, method or mod. Arrows, Enter and Tab work.
 
-The Flight Recorder needs Java 16 or later (GTNH on Java 17+). On older Java the scanned thread's stack is sampled
+The Flight Recorder is available on Java 17 and later. On older Java the scanned thread's stack is sampled
 instead, with the bytes it allocated in between: who allocates shows roughly, but not what type of objects.
 
 Server reports are saved in `lagfinder/reports` relative to the server's working directory (the last 50).
 In **Logs**, switch from **Local reports** to **Shared server reports** to open and analyse the shared archive.
-The server permits archive access only to operators (including the single player owner) or members of ServerUtilities
-ranks whose ID starts with `lagfinder_`, including inherited ranks. Shared reports are read-only in the client.
+Archive access requires `lagfinder.scan`. Operators and the single player owner have it by default. A server
+permission handler can grant it to other players. Shared reports are read-only in the client.
 
 Client reports and combined **Both** reports stay in `.minecraft/lagfinder/reports` (the last 50); a Both scan also
 keeps its original server report in the shared archive. Local reports can be reopened or deleted from **Logs**.
@@ -196,9 +196,10 @@ permissions are checked again after disk reads and on every tick of an active tr
 
 ## Config
 
-`config/lagfinder.cfg`: who may scan (`requireOp`), teleporting, the longest scan, spike thresholds, how long
-highlights stay, how often Methods scans sample (`sampleIntervalMs`, 5 ms by default), and Objects and Allocations
-scans (`heapSnapshots`, `heapLiveOnly`, `allocSampleRate`).
+`config/lagfinder-client.toml` stores highlight duration and world label settings. The world's
+`serverconfig/lagfinder-server.toml` stores teleporting, the longest scan, spike thresholds, the light scan rate,
+Methods' sampling interval (`sampleIntervalMs`, 5 ms by default), and Objects and Allocations settings
+(`heapSnapshots`, `heapLiveOnly`, `allocSampleRate`). Forge's permission handler controls who can scan and teleport.
 
 Each kind of scan gathers only what it is for: a lag scan times each thing, a Methods scan samples the thread, an
 Objects scan watches the heap, an Allocations scan watches what is created. Every scan times its ticks or frames,

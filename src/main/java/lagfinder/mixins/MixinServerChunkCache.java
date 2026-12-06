@@ -49,7 +49,7 @@ public abstract class MixinServerChunkCache {
         }
     }
 
-    @WrapOperation(method = "tick", at = @At(value = "INVOKE", target = "Lnet/minecraft/server/level/ChunkMap;tick()V"))
+    @WrapOperation(method = "tickChunks", at = @At(value = "INVOKE", target = "Lnet/minecraft/server/level/ChunkMap;tick()V"))
     private void lagfinder$timeTracking(ChunkMap map, Operation<Void> original) {
         ProfileSession session = ProfileSession.current();
         if (session == null) {

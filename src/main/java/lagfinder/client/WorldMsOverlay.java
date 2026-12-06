@@ -22,7 +22,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
-import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
+import net.minecraftforge.client.event.RenderLevelStageEvent;
 
 import lagfinder.Config;
 import lagfinder.Dims;
@@ -89,8 +89,7 @@ public final class WorldMsOverlay {
             return;
         }
         Minecraft mc = Minecraft.getInstance();
-        if (mc.level == null || mc.player == null || mc.screen != null || mc.getDebugOverlay()
-            .showDebugScreen()) {
+        if (mc.level == null || mc.player == null || mc.screen != null || mc.options.renderDebug) {
             return;
         }
         Report report = ClientScanner.INSTANCE.report();

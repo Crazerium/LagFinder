@@ -12,14 +12,13 @@ import com.mojang.blaze3d.vertex.VertexFormat;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.RenderStateShard;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
-import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
+import net.minecraftforge.client.event.RenderLevelStageEvent;
 
 import lagfinder.Config;
 import lagfinder.Dims;
@@ -43,40 +42,50 @@ public final class Highlighter {
     /** Colors given to highlights in turn. */
     private static final int[] COLORS = { 0xFFFF5C5C, 0xFFFFB648, 0xFF4C9AFF, 0xFF3FB950, 0xFFB37FEB, 0xFF39C5CF };
 
-    private static final RenderType FILL = RenderType.create(
-        "lagfinder_highlight_fill",
-        DefaultVertexFormat.POSITION_COLOR,
-        VertexFormat.Mode.QUADS,
-        4096,
-        false,
-        true,
-        RenderType.CompositeState.builder()
-            .setShaderState(RenderStateShard.POSITION_COLOR_SHADER)
-            .setTransparencyState(RenderStateShard.TRANSLUCENT_TRANSPARENCY)
-            .setCullState(RenderStateShard.NO_CULL)
-            .setDepthTestState(RenderStateShard.NO_DEPTH_TEST)
-            .setWriteMaskState(RenderStateShard.COLOR_WRITE)
-            .createCompositeState(false));
-    private static final RenderType THIN = lines("thin", 1.5);
-    private static final RenderType MEDIUM = lines("medium", 2.5);
-    private static final RenderType THICK = lines("thick", 4);
+    private static final RenderType FILL = HighlightRenderType.FILL;
+    private static final RenderType THIN = HighlightRenderType.lines("thin", 1.5);
+    private static final RenderType MEDIUM = HighlightRenderType.lines("medium", 2.5);
+    private static final RenderType THICK = HighlightRenderType.lines("thick", 4);
 
-    private static RenderType lines(String name, double width) {
-        return RenderType.create(
-            "lagfinder_highlight_" + name,
-            DefaultVertexFormat.POSITION_COLOR_NORMAL,
-            VertexFormat.Mode.LINES,
+    private abstract static class HighlightRenderType extends RenderType {
+
+        private HighlightRenderType(String name, VertexFormat format, VertexFormat.Mode mode, int size,
+            boolean crumbling, boolean sort, Runnable setup, Runnable clear) {
+            super(name, format, mode, size, crumbling, sort, setup, clear);
+        }
+
+        private static final RenderType FILL = RenderType.create(
+            "lagfinder_highlight_fill",
+            DefaultVertexFormat.POSITION_COLOR,
+            VertexFormat.Mode.QUADS,
             4096,
             false,
-            false,
+            true,
             RenderType.CompositeState.builder()
-                .setShaderState(RenderStateShard.RENDERTYPE_LINES_SHADER)
-                .setLineState(new RenderStateShard.LineStateShard(OptionalDouble.of(width)))
-                .setTransparencyState(RenderStateShard.TRANSLUCENT_TRANSPARENCY)
-                .setCullState(RenderStateShard.NO_CULL)
-                .setDepthTestState(RenderStateShard.NO_DEPTH_TEST)
-                .setWriteMaskState(RenderStateShard.COLOR_WRITE)
+                .setShaderState(POSITION_COLOR_SHADER)
+                .setTransparencyState(TRANSLUCENT_TRANSPARENCY)
+                .setCullState(NO_CULL)
+                .setDepthTestState(NO_DEPTH_TEST)
+                .setWriteMaskState(COLOR_WRITE)
                 .createCompositeState(false));
+
+        private static RenderType lines(String name, double width) {
+            return RenderType.create(
+                "lagfinder_highlight_" + name,
+                DefaultVertexFormat.POSITION_COLOR_NORMAL,
+                VertexFormat.Mode.LINES,
+                4096,
+                false,
+                false,
+                RenderType.CompositeState.builder()
+                    .setShaderState(RENDERTYPE_LINES_SHADER)
+                    .setLineState(new LineStateShard(OptionalDouble.of(width)))
+                    .setTransparencyState(TRANSLUCENT_TRANSPARENCY)
+                    .setCullState(NO_CULL)
+                    .setDepthTestState(NO_DEPTH_TEST)
+                    .setWriteMaskState(COLOR_WRITE)
+                    .createCompositeState(false));
+        }
     }
 
     public static final class Highlight {
@@ -194,8 +203,7 @@ public final class Highlighter {
             return;
         }
         expire();
-        float partialTicks = event.getPartialTick()
-            .getGameTimeDeltaPartialTick(true);
+        float partialTicks = event.getPartialTick();
         int dim = Dims.id(mc.level);
         for (Highlight highlight : highlights) {
             follow(highlight, mc.level, partialTicks, dim);
@@ -373,8 +381,9 @@ public final class Highlighter {
 
     private static void quad(VertexConsumer buffer, PoseStack.Pose pose, int color, double... v) {
         for (int i = 0; i < 12; i += 3) {
-            buffer.addVertex(pose, (float) v[i], (float) v[i + 1], (float) v[i + 2])
-                .setColor(color);
+            buffer.vertex(pose.pose(), (float) v[i], (float) v[i + 1], (float) v[i + 2])
+                .color(color)
+                .endVertex();
         }
     }
 
@@ -398,11 +407,13 @@ public final class Highlighter {
         nx /= length;
         ny /= length;
         nz /= length;
-        buffer.addVertex(pose, (float) x0, (float) y0, (float) z0)
-            .setColor(alpha0 << 24 | rgb)
-            .setNormal(pose, nx, ny, nz);
-        buffer.addVertex(pose, (float) x1, (float) y1, (float) z1)
-            .setColor(alpha1 << 24 | rgb)
-            .setNormal(pose, nx, ny, nz);
+        buffer.vertex(pose.pose(), (float) x0, (float) y0, (float) z0)
+            .color(alpha0 << 24 | rgb)
+            .normal(pose.normal(), nx, ny, nz)
+            .endVertex();
+        buffer.vertex(pose.pose(), (float) x1, (float) y1, (float) z1)
+            .color(alpha1 << 24 | rgb)
+            .normal(pose.normal(), nx, ny, nz)
+            .endVertex();
     }
 }

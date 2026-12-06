@@ -1,12 +1,9 @@
 package lagfinder.client;
 
-import net.neoforged.bus.api.IEventBus;
-import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
-import net.neoforged.neoforge.client.event.ClientTickEvent;
-import net.neoforged.neoforge.client.event.RenderFrameEvent;
-import net.neoforged.neoforge.client.event.RenderGuiEvent;
-import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
-import net.neoforged.neoforge.common.NeoForge;
+import net.minecraftforge.eventbus.api.IEventBus;
+import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
+import net.minecraftforge.common.MinecraftForge;
+import net.minecraftforge.event.TickEvent;
 
 import lagfinder.network.Net;
 
@@ -17,24 +14,30 @@ public final class ClientSetup {
 
     public static void init(IEventBus modBus) {
         modBus.addListener(KeyHandler::register);
-        NeoForge.EVENT_BUS.addListener(KeyHandler::onClientTick);
-        NeoForge.EVENT_BUS.addListener(ClientTickEvent.Pre.class, event -> ClientScanner.INSTANCE.onClientTick());
-        NeoForge.EVENT_BUS.addListener(RenderFrameEvent.Pre.class, event -> ClientScanner.INSTANCE.onFrameStart());
-        NeoForge.EVENT_BUS.addListener(
-            ClientPlayerNetworkEvent.LoggingIn.class,
-            event -> {
+        MinecraftForge.EVENT_BUS.addListener((TickEvent.ClientTickEvent event) -> {
+            if (event.phase == TickEvent.Phase.START) {
+                ClientScanner.INSTANCE.onClientTick();
+                KeyHandler.onClientTick();
+            }
+        });
+        MinecraftForge.EVENT_BUS.addListener((TickEvent.RenderTickEvent event) -> {
+            if (event.phase == TickEvent.Phase.START) {
+                ClientScanner.INSTANCE.onFrameStart();
+            }
+        });
+        MinecraftForge.EVENT_BUS.addListener(
+            (ClientPlayerNetworkEvent.LoggingIn event) -> {
                 ClientScanner.INSTANCE.onConnect();
                 WorldMsOverlay.INSTANCE.serverChanged();
             });
-        NeoForge.EVENT_BUS.addListener(
-            ClientPlayerNetworkEvent.LoggingOut.class,
-            event -> {
+        MinecraftForge.EVENT_BUS.addListener(
+            (ClientPlayerNetworkEvent.LoggingOut event) -> {
                 ClientScanner.INSTANCE.onDisconnect();
                 WorldMsOverlay.INSTANCE.serverChanged();
             });
-        NeoForge.EVENT_BUS.addListener(RenderGuiEvent.Post.class, HudOverlay.INSTANCE::onOverlay);
-        NeoForge.EVENT_BUS.addListener(RenderLevelStageEvent.class, Highlighter.INSTANCE::onRenderLevel);
-        NeoForge.EVENT_BUS.addListener(RenderLevelStageEvent.class, WorldMsOverlay.INSTANCE::onRenderLevel);
+        MinecraftForge.EVENT_BUS.addListener(HudOverlay.INSTANCE::onOverlay);
+        MinecraftForge.EVENT_BUS.addListener(Highlighter.INSTANCE::onRenderLevel);
+        MinecraftForge.EVENT_BUS.addListener(WorldMsOverlay.INSTANCE::onRenderLevel);
         Net.onStatus = ClientScanner.INSTANCE::onStatus;
         Net.onReportPart = ClientScanner.INSTANCE::onReportPart;
         Net.onArchiveCatalog = ClientReports.INSTANCE::onCatalog;

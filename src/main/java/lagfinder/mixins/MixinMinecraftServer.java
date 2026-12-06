@@ -4,8 +4,6 @@ import java.util.function.BooleanSupplier;
 
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.ServerFunctionManager;
-import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.server.network.PlayerChunkSender;
 import net.minecraft.server.network.ServerConnectionListener;
 import net.minecraft.server.players.PlayerList;
 import net.minecraft.world.level.Level;
@@ -45,7 +43,7 @@ public abstract class MixinMinecraftServer {
         method = "tickChildren",
         at = @At(
             value = "INVOKE",
-            target = "Lnet/neoforged/neoforge/event/EventHooks;fireLevelTickPre(Lnet/minecraft/world/level/Level;Ljava/util/function/BooleanSupplier;)V"))
+            target = "Lnet/minecraftforge/event/ForgeEventFactory;onPreLevelTick(Lnet/minecraft/world/level/Level;Ljava/util/function/BooleanSupplier;)V", remap = false))
     private void lagfinder$worldStarts(Level level, BooleanSupplier hasTimeLeft, Operation<Void> original) {
         ServerScanner.INSTANCE.worldStarts(level);
         original.call(level, hasTimeLeft);
@@ -55,7 +53,7 @@ public abstract class MixinMinecraftServer {
         method = "tickChildren",
         at = @At(
             value = "INVOKE",
-            target = "Lnet/neoforged/neoforge/event/EventHooks;fireLevelTickPost(Lnet/minecraft/world/level/Level;Ljava/util/function/BooleanSupplier;)V"))
+            target = "Lnet/minecraftforge/event/ForgeEventFactory;onPostLevelTick(Lnet/minecraft/world/level/Level;Ljava/util/function/BooleanSupplier;)V", remap = false))
     private void lagfinder$worldEnds(Level level, BooleanSupplier hasTimeLeft, Operation<Void> original) {
         original.call(level, hasTimeLeft);
         ServerScanner.INSTANCE.worldEnds(level);
@@ -112,26 +110,6 @@ public abstract class MixinMinecraftServer {
             original.call(players);
         } finally {
             session.record(Category.SERVER, ServerPart.PLAYER_LIST, start, outer);
-        }
-    }
-
-    @WrapOperation(
-        method = "tickChildren",
-        at = @At(
-            value = "INVOKE",
-            target = "Lnet/minecraft/server/network/PlayerChunkSender;sendNextChunks(Lnet/minecraft/server/level/ServerPlayer;)V"))
-    private void lagfinder$timeChunkSending(PlayerChunkSender sender, ServerPlayer player, Operation<Void> original) {
-        ProfileSession session = ProfileSession.current();
-        if (session == null) {
-            original.call(sender, player);
-            return;
-        }
-        long outer = session.enter();
-        long start = System.nanoTime();
-        try {
-            original.call(sender, player);
-        } finally {
-            session.record(Category.SERVER, ServerPart.CHUNK_SENDING, start, outer);
         }
     }
 

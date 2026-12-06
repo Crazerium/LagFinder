@@ -1,10 +1,10 @@
 package lagfinder;
 
-import net.neoforged.bus.api.IEventBus;
-import net.neoforged.fml.ModContainer;
-import net.neoforged.fml.config.ModConfig;
-import net.neoforged.fml.event.config.ModConfigEvent;
-import net.neoforged.neoforge.common.ModConfigSpec;
+import net.minecraftforge.eventbus.api.IEventBus;
+import net.minecraftforge.fml.ModLoadingContext;
+import net.minecraftforge.fml.config.ModConfig;
+import net.minecraftforge.fml.event.config.ModConfigEvent;
+import net.minecraftforge.common.ForgeConfigSpec;
 
 public final class Config {
 
@@ -30,24 +30,24 @@ public final class Config {
     public static int worldMsMaxLabels = 36;
     public static float worldMsMinMs = 0.01f;
 
-    private static final ModConfigSpec SERVER_SPEC;
-    private static final ModConfigSpec.BooleanValue ALLOW_TELEPORT;
-    private static final ModConfigSpec.IntValue MAX_SCAN_SECONDS;
-    private static final ModConfigSpec.DoubleValue SPIKE_TPS_MS;
-    private static final ModConfigSpec.IntValue LIGHT_SCAN_EVERY;
-    private static final ModConfigSpec.IntValue SAMPLE_INTERVAL_MS;
-    private static final ModConfigSpec.IntValue HEAP_SNAPSHOTS;
-    private static final ModConfigSpec.BooleanValue HEAP_LIVE_ONLY;
-    private static final ModConfigSpec.IntValue ALLOC_SAMPLE_RATE;
+    private static final ForgeConfigSpec SERVER_SPEC;
+    private static final ForgeConfigSpec.BooleanValue ALLOW_TELEPORT;
+    private static final ForgeConfigSpec.IntValue MAX_SCAN_SECONDS;
+    private static final ForgeConfigSpec.DoubleValue SPIKE_TPS_MS;
+    private static final ForgeConfigSpec.IntValue LIGHT_SCAN_EVERY;
+    private static final ForgeConfigSpec.IntValue SAMPLE_INTERVAL_MS;
+    private static final ForgeConfigSpec.IntValue HEAP_SNAPSHOTS;
+    private static final ForgeConfigSpec.BooleanValue HEAP_LIVE_ONLY;
+    private static final ForgeConfigSpec.IntValue ALLOC_SAMPLE_RATE;
 
-    private static final ModConfigSpec CLIENT_SPEC;
-    private static final ModConfigSpec.IntValue HIGHLIGHT_SECONDS;
-    private static final ModConfigSpec.IntValue WORLD_MS_RADIUS;
-    private static final ModConfigSpec.IntValue WORLD_MS_MAX_LABELS;
-    private static final ModConfigSpec.DoubleValue WORLD_MS_MIN_MS;
+    private static final ForgeConfigSpec CLIENT_SPEC;
+    private static final ForgeConfigSpec.IntValue HIGHLIGHT_SECONDS;
+    private static final ForgeConfigSpec.IntValue WORLD_MS_RADIUS;
+    private static final ForgeConfigSpec.IntValue WORLD_MS_MAX_LABELS;
+    private static final ForgeConfigSpec.DoubleValue WORLD_MS_MIN_MS;
 
     static {
-        ModConfigSpec.Builder server = new ModConfigSpec.Builder();
+        ForgeConfigSpec.Builder server = new ForgeConfigSpec.Builder();
         ALLOW_TELEPORT = server
             .comment("Players with the lagfinder.teleport permission (operators by default) may teleport from reports.")
             .define("allowTeleport", allowTeleport);
@@ -72,7 +72,7 @@ public final class Config {
             .defineInRange("allocSampleRate", allocSampleRate, 20, 10000);
         SERVER_SPEC = server.build();
 
-        ModConfigSpec.Builder client = new ModConfigSpec.Builder();
+        ForgeConfigSpec.Builder client = new ForgeConfigSpec.Builder();
         HIGHLIGHT_SECONDS = client.comment("How long a highlight stays in the world (seconds).")
             .defineInRange("highlightSeconds", highlightSeconds, 5, 3600);
         WORLD_MS_RADIUS = client.comment("How far world millisecond labels are drawn, in blocks.")
@@ -87,11 +87,11 @@ public final class Config {
 
     private Config() {}
 
-    static void register(ModContainer container, IEventBus modBus) {
-        container.registerConfig(ModConfig.Type.SERVER, SERVER_SPEC);
-        container.registerConfig(ModConfig.Type.CLIENT, CLIENT_SPEC);
-        modBus.addListener(ModConfigEvent.Loading.class, event -> read(event.getConfig()));
-        modBus.addListener(ModConfigEvent.Reloading.class, event -> read(event.getConfig()));
+    static void register(ModLoadingContext context, IEventBus modBus) {
+        context.registerConfig(ModConfig.Type.SERVER, SERVER_SPEC);
+        context.registerConfig(ModConfig.Type.CLIENT, CLIENT_SPEC);
+        modBus.addListener((ModConfigEvent.Loading event) -> read(event.getConfig()));
+        modBus.addListener((ModConfigEvent.Reloading event) -> read(event.getConfig()));
     }
 
     /**

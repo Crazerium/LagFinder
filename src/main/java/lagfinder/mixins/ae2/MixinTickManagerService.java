@@ -17,14 +17,14 @@ import lagfinder.core.ProfileSession;
 public abstract class MixinTickManagerService {
 
     @WrapOperation(
-        method = "unsafeTickingRequest",
+        method = "unsafeTickingRequest(Lappeng/me/service/helpers/TickTracker;I)Lappeng/api/networking/ticking/TickRateModulation;",
         at = @At(
             value = "INVOKE",
             target = "Lappeng/api/networking/ticking/IGridTickable;tickingRequest(Lappeng/api/networking/IGridNode;I)Lappeng/api/networking/ticking/TickRateModulation;"),
         require = 0)
     private TickRateModulation lagfinder$timeMachine(IGridTickable machine, IGridNode node, int ticksSinceLastCall,
         Operation<TickRateModulation> original) {
-        ProfileSession session = ProfileSession.current();
+        ProfileSession session = ProfileSession.currentServer();
         if (session == null) {
             return original.call(machine, node, ticksSinceLastCall);
         }

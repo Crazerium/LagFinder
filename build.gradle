@@ -1,6 +1,7 @@
 plugins {
     id 'java-library'
-    id 'net.neoforged.moddev' version '2.0.141'
+    id 'net.minecraftforge.gradle' version '6.0.54'
+    id 'org.spongepowered.mixin' version '0.7.38'
     id 'idea'
 }
 
@@ -11,7 +12,35 @@ base {
     archivesName = mod_id
 }
 
-java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+java.toolchain.languageVersion = JavaLanguageVersion.of(providers.gradleProperty('javaVersion').getOrElse('17').toInteger())
+
+minecraft {
+    mappings channel: 'official', version: minecraft_version
+
+    runs {
+        configureEach {
+            workingDirectory project.file('run')
+            mods {
+                "${mod_id}" {
+                    source sourceSets.main
+                }
+            }
+        }
+        client {
+            workingDirectory project.file('run-client')
+        }
+        server {
+            args '--nogui'
+        }
+    }
+}
+
+def mixinConfigs = ["${mod_id}.mixins.json", "${mod_id}.ae2.mixins.json"]
+
+mixin {
+    add sourceSets.main, "${mod_id}.refmap.json"
+    mixinConfigs.each { config it }
+}
 
 repositories {
     mavenCentral()
@@ -24,74 +53,68 @@ repositories {
     }
 }
 
-neoForge {
-    version = project.neo_version
-
-    parchment {
-        mappingsVersion = project.parchment_mappings_version
-        minecraftVersion = project.parchment_minecraft_version
-    }
-
-    runs {
-        client {
-            client()
-            gameDirectory = project.file("run-client")
-        }
-
-        server {
-            server()
-            programArgument '--nogui'
-        }
-
-        configureEach {
-            logLevel = org.slf4j.event.Level.INFO
-        }
-    }
-
-    mods {
-        "${mod_id}" {
-            sourceSet(sourceSets.main)
-        }
-    }
-}
-
-configurations {
-    runtimeClasspath.extendsFrom localRuntime
-}
+jarJar.enable()
 
 dependencies {
-    compileOnly("curse.maven:${curse_ae2}") { transitive = false }
-    if (project.hasProperty("devMods")) {
-        localRuntime fileTree(dir: project.devMods, include: ["appliedenergistics2-*.jar", "guideme-*.jar"])
+    minecraft "net.minecraftforge:forge:${minecraft_version}-${forge_version}"
+
+    if (project.hasProperty('ae2Jar')) {
+        compileOnly files(project.ae2Jar)
+    } else {
+        compileOnly "curse.maven:${curse_ae2}"
+    }
+    if (project.hasProperty('devMods')) {
+        runtimeOnly fileTree(dir: project.devMods, include: '*.jar')
     }
 
-    testImplementation "junit:junit:4.13.2"
+    annotationProcessor 'org.spongepowered:mixin:0.8.5:processor'
+    annotationProcessor "io.github.llamalad7:mixinextras-common:${mixinextras_version}"
+    compileOnly "io.github.llamalad7:mixinextras-common:${mixinextras_version}"
+    implementation "io.github.llamalad7:mixinextras-forge:${mixinextras_version}"
+    jarJar("io.github.llamalad7:mixinextras-forge:[${mixinextras_version},)") {
+        jarJar.pin(it, mixinextras_version)
+    }
+
+    testImplementation 'junit:junit:4.13.2'
 }
 
-var generateModMetadata = tasks.register("generateModMetadata", ProcessResources) {
-    var replaceProperties = [
-            minecraft_version      : minecraft_version,
-            minecraft_version_range: minecraft_version_range,
-            neo_version            : neo_version,
-            neo_version_range      : neo_version_range,
-            loader_version_range   : loader_version_range,
-            mod_id                 : mod_id,
-            mod_name               : mod_name,
-            mod_license            : mod_license,
-            mod_version            : mod_version,
-            mod_authors            : mod_authors,
-            mod_description        : mod_description,
+processResources {
+    def modProperties = [
+        minecraft_version_range: minecraft_version_range,
+        forge_version_range    : forge_version_range,
+        loader_version_range   : loader_version_range,
+        mod_id                 : mod_id,
+        mod_name               : mod_name,
+        mod_license            : mod_license,
+        mod_version            : mod_version,
+        mod_authors            : mod_authors,
+        mod_description        : mod_description,
     ]
-    inputs.properties replaceProperties
-    expand replaceProperties
-    from "src/main/templates"
-    into "build/generated/sources/modMetadata"
+    inputs.properties modProperties
+    from('src/main/templates') {
+        expand modProperties
+    }
 }
-sourceSets.main.resources.srcDir generateModMetadata
-neoForge.ideSyncTask generateModMetadata
+
+tasks.named('jar', Jar).configure {
+    archiveClassifier = 'slim'
+    manifest.attributes('MixinConfigs': mixinConfigs.join(','))
+    finalizedBy 'reobfJar'
+}
+
+tasks.named('jarJar', Jar).configure {
+    archiveClassifier = ''
+    manifest.attributes('MixinConfigs': mixinConfigs.join(','))
+    finalizedBy 'reobfJarJar'
+}
+
+tasks.named('assemble').configure {
+    dependsOn 'jarJar'
+}
 
 tasks.withType(JavaCompile).configureEach {
     options.encoding = 'UTF-8'
+    options.release = 17
 }
 
 tasks.named('test', Test).configure {

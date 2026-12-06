@@ -3,18 +3,22 @@ package lagfinder.network;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
+import java.util.function.Function;
+import java.util.function.Predicate;
 
+import io.netty.handler.codec.DecoderException;
+
+import net.minecraft.network.Connection;
 import net.minecraft.network.FriendlyByteBuf;
-import net.minecraft.network.codec.StreamCodec;
-import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
-import net.neoforged.neoforge.network.PacketDistributor;
-import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
-import net.neoforged.neoforge.network.handling.IPayloadContext;
-import net.neoforged.neoforge.network.registration.HandlerThread;
-import net.neoforged.neoforge.network.registration.PayloadRegistrar;
+
+import net.minecraftforge.network.NetworkDirection;
+import net.minecraftforge.network.NetworkEvent;
+import net.minecraftforge.network.NetworkRegistry;
+import net.minecraftforge.network.simple.SimpleChannel;
 
 import lagfinder.LagFinder;
 import lagfinder.core.LocationKind;
@@ -39,6 +43,11 @@ public final class Net {
     private static final int MAX_CLASS_NAME = 256;
     private static final int MAX_MESSAGE = 256;
 
+    private static final String NETWORK_VERSION = Integer.toString(PROTOCOL);
+    private static final Predicate<String> ACCEPTED = NetworkRegistry.acceptMissingOr(NETWORK_VERSION);
+    private static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
+        ResourceLocation.fromNamespaceAndPath(LagFinder.MODID, "main"), () -> NETWORK_VERSION, ACCEPTED, ACCEPTED);
+
     /** What the client does with the server's messages; set on the client only. */
     public static Consumer<Status> onStatus = status -> {};
     public static Consumer<ReportPart> onReportPart = part -> {};
@@ -47,114 +56,134 @@ public final class Net {
 
     private Net() {}
 
-    private static ResourceLocation id(String path) {
-        return ResourceLocation.fromNamespaceAndPath(LagFinder.MODID, path);
-    }
+    public sealed interface Request permits StartScan, CancelScan, Query, Teleport, ArchiveRequest {}
 
-    public static void register(RegisterPayloadHandlersEvent event) {
-        PayloadRegistrar registrar = event.registrar(String.valueOf(PROTOCOL))
-            .optional()
-            .executesOn(HandlerThread.NETWORK);
-        registrar.playToServer(StartScan.TYPE, StartScan.CODEC, StartScan::handle);
-        registrar.playToServer(CancelScan.TYPE, CancelScan.CODEC, CancelScan::handle);
-        registrar.playToServer(Query.TYPE, Query.CODEC, Query::handle);
-        registrar.playToServer(Teleport.TYPE, Teleport.CODEC, Teleport::handle);
-        registrar.playToClient(Status.TYPE, Status.CODEC, (status, context) -> onStatus.accept(status));
-        registrar.playToClient(ReportPart.TYPE, ReportPart.CODEC, (part, context) -> {
+    private record Codec<T>(BiConsumer<FriendlyByteBuf, T> encode, Function<FriendlyByteBuf, T> decode) {}
+
+    public static void register() {
+        NetworkDirection toServer = NetworkDirection.PLAY_TO_SERVER;
+        NetworkDirection toClient = NetworkDirection.PLAY_TO_CLIENT;
+        register(0, StartScan.class, toServer, StartScan.CODEC, 7, StartScan::handle);
+        register(1, CancelScan.class, toServer, CancelScan.CODEC, 0, CancelScan::handle);
+        register(2, Query.class, toServer, Query.CODEC, 5, Query::handle);
+        register(3, Teleport.class, toServer, Teleport.CODEC, 21 + 3 * MAX_CLASS_NAME, Teleport::handle);
+        register(4, Status.class, toClient, Status.CODEC, 40 + 3 * MAX_MESSAGE, (status, context) -> {
+            if (status.protocol == PROTOCOL && status.state >= Status.IDLE && status.state <= Status.QUEUED
+                && Float.isFinite(status.progress) && status.progress >= 0 && status.progress <= 1
+                && status.secondsLeft >= 0 && status.totalSeconds >= 0 && status.maxSeconds >= 0) {
+                onStatus.accept(status);
+            }
+        });
+        register(5, ReportPart.class, toClient, ReportPart.CODEC, 17 + PART_SIZE, (part, context) -> {
             if (part.valid()) {
                 onReportPart.accept(part);
             }
         });
-        registrar.playToServer(ArchiveRequest.TYPE, ArchiveRequest.CODEC, ArchiveRequest::handle);
-        registrar.playToClient(ArchiveCatalog.TYPE, ArchiveCatalog.CODEC, (catalog, context) -> {
-            if (catalog.valid) {
-                onArchiveCatalog.accept(catalog);
-            }
-        });
-        registrar.playToClient(ArchivePart.TYPE, ArchivePart.CODEC, (part, context) -> {
+        register(6, ArchiveRequest.class, toServer, ArchiveRequest.CODEC, 6 + ReportFiles.MAX_NAME, ArchiveRequest::handle);
+        register(7, ArchiveCatalog.class, toClient, ArchiveCatalog.CODEC,
+            6 + ReportFiles.KEEP * (17 + ReportFiles.MAX_NAME), (catalog, context) -> {
+                if (catalog.valid) {
+                    onArchiveCatalog.accept(catalog);
+                }
+            });
+        register(8, ArchivePart.class, toClient, ArchivePart.CODEC, 17 + PART_SIZE, (part, context) -> {
             if (part.part.valid()) {
                 onArchivePart.accept(part.part);
             }
         });
     }
 
-    public static void sendTo(CustomPacketPayload message, ServerPlayer player) {
-        if (player.connection != null && player.connection.hasChannel(message.type())) {
-            PacketDistributor.sendToPlayer(player, message);
+    private static <T> void register(int id, Class<T> type, NetworkDirection direction, Codec<T> codec, int limit,
+        BiConsumer<T, NetworkEvent.Context> handler) {
+        CHANNEL.messageBuilder(type, id, direction)
+            .encoder((message, buf) -> codec.encode.accept(buf, message))
+            .decoder(buf -> {
+                if (buf.readableBytes() > limit) {
+                    throw new DecoderException("Oversized LagFinder packet: " + type.getSimpleName());
+                }
+                T message = codec.decode.apply(buf);
+                if (buf.isReadable()) {
+                    throw new DecoderException("Trailing data in LagFinder packet: " + type.getSimpleName());
+                }
+                return message;
+            })
+            .consumerNetworkThread((message, supplier) -> {
+                NetworkEvent.Context context = supplier.get();
+                context.setPacketHandled(true);
+                handler.accept(message, context);
+            })
+            .add();
+    }
+
+    public static boolean present(Connection connection) {
+        return CHANNEL.isRemotePresent(connection);
+    }
+
+    public static void sendToServer(Request message, Connection connection) {
+        if (present(connection)) {
+            CHANNEL.sendTo(message, connection, NetworkDirection.PLAY_TO_SERVER);
         }
     }
 
-    private static ServerPlayer player(IPayloadContext context) {
-        return context.player() instanceof ServerPlayer player ? player : null;
+    public static void sendTo(Object message, ServerPlayer player) {
+        if (player.connection != null && present(player.connection.connection)) {
+            CHANNEL.sendTo(message, player.connection.connection, NetworkDirection.PLAY_TO_CLIENT);
+        }
     }
 
     /** Asks for a tick scan of the given length, for what it is for. */
-    public record StartScan(int seconds, ScanFocus focus, boolean light) implements CustomPacketPayload {
+    public record StartScan(int seconds, ScanFocus focus, boolean light) implements Request {
 
-        public static final Type<StartScan> TYPE = new Type<>(id("start_scan"));
-        public static final StreamCodec<FriendlyByteBuf, StartScan> CODEC = StreamCodec.of((buf, message) -> {
+        private static final Codec<StartScan> CODEC = new Codec<>((buf, message) -> {
             buf.writeVarInt(message.seconds);
             buf.writeByte(message.focus.ordinal());
             buf.writeBoolean(message.light);
-        }, buf -> new StartScan(buf.readVarInt(), ScanFocus.of(buf.readByte()), buf.readBoolean()));
+        }, buf -> {
+            int seconds = buf.readVarInt();
+            int focus = buf.readUnsignedByte();
+            if (seconds < 1 || focus >= ScanFocus.values().length) {
+                throw new DecoderException("Invalid LagFinder scan request");
+            }
+            return new StartScan(seconds, ScanFocus.of(focus), buf.readBoolean());
+        });
 
-        @Override
-        public Type<StartScan> type() {
-            return TYPE;
-        }
-
-        private static void handle(StartScan message, IPayloadContext context) {
-            ServerPlayer player = player(context);
+        private static void handle(StartScan message, NetworkEvent.Context context) {
+            ServerPlayer player = context.getSender();
             if (player == null) {
                 return;
             }
-            ServerScanner.INSTANCE.schedule(
-                () -> ServerScanner.INSTANCE.start(
-                    player,
-                    message.seconds,
-                    message.focus,
-                    message.light));
+            if (!ServerScanner.INSTANCE.enqueueRequest(
+                () -> ServerScanner.INSTANCE.start(player, message.seconds, message.focus, message.light))) {
+                return;
+            }
             // Told at once that it arrived: the server's tick that takes it up may be long in coming.
             Status queued = new Status();
             queued.state = Status.QUEUED;
-            context.reply(queued);
+            CHANNEL.reply(queued, context);
         }
     }
 
-    public record CancelScan() implements CustomPacketPayload {
+    public record CancelScan() implements Request {
 
-        public static final Type<CancelScan> TYPE = new Type<>(id("cancel_scan"));
-        public static final StreamCodec<FriendlyByteBuf, CancelScan> CODEC = StreamCodec.unit(new CancelScan());
+        private static final Codec<CancelScan> CODEC = new Codec<>((buf, message) -> {}, buf -> new CancelScan());
 
-        @Override
-        public Type<CancelScan> type() {
-            return TYPE;
-        }
-
-        private static void handle(CancelScan message, IPayloadContext context) {
-            ServerPlayer player = player(context);
+        private static void handle(CancelScan message, NetworkEvent.Context context) {
+            ServerPlayer player = context.getSender();
             if (player != null) {
-                ServerScanner.INSTANCE.schedule(() -> ServerScanner.INSTANCE.cancel(player));
+                ServerScanner.INSTANCE.enqueueRequest(() -> ServerScanner.INSTANCE.cancel(player));
             }
         }
     }
 
     /** Asks for the server's state, sent when the window opens. */
-    public record Query(int protocol) implements CustomPacketPayload {
+    public record Query(int protocol) implements Request {
 
-        public static final Type<Query> TYPE = new Type<>(id("query"));
-        public static final StreamCodec<FriendlyByteBuf, Query> CODEC = StreamCodec
-            .of((buf, message) -> buf.writeVarInt(message.protocol), buf -> new Query(buf.readVarInt()));
+        private static final Codec<Query> CODEC = new Codec<>((buf, message) -> buf.writeVarInt(message.protocol), buf -> new Query(buf.readVarInt()));
 
-        @Override
-        public Type<Query> type() {
-            return TYPE;
-        }
-
-        private static void handle(Query message, IPayloadContext context) {
-            ServerPlayer player = player(context);
-            if (player != null) {
-                ServerScanner.INSTANCE.schedule(() -> ServerScanner.INSTANCE.sendStatus(player, null));
+        private static void handle(Query message, NetworkEvent.Context context) {
+            ServerPlayer player = context.getSender();
+            if (player != null && message.protocol == PROTOCOL) {
+                ServerScanner.INSTANCE.enqueueRequest(() -> ServerScanner.INSTANCE.sendStatus(player, null));
             }
         }
     }
@@ -163,11 +192,9 @@ public final class Net {
      * Teleports the player to a place in a dimension (an instance from a report). For an entity, to where the entity
      * is now, when it is still there: it has often walked off since the report was made.
      */
-    public record Teleport(int dim, int x, int y, int z, int entityId, String entityClass)
-        implements CustomPacketPayload {
+    public record Teleport(int dim, int x, int y, int z, int entityId, String entityClass) implements Request {
 
-        public static final Type<Teleport> TYPE = new Type<>(id("teleport"));
-        public static final StreamCodec<FriendlyByteBuf, Teleport> CODEC = StreamCodec.of((buf, message) -> {
+        private static final Codec<Teleport> CODEC = new Codec<>((buf, message) -> {
             buf.writeInt(message.dim);
             buf.writeInt(message.x);
             buf.writeInt(message.y);
@@ -202,21 +229,16 @@ public final class Net {
             return new Teleport(entry.dim, entry.x, entry.y, entry.z);
         }
 
-        @Override
-        public Type<Teleport> type() {
-            return TYPE;
-        }
-
-        private static void handle(Teleport message, IPayloadContext context) {
-            ServerPlayer player = player(context);
+        private static void handle(Teleport message, NetworkEvent.Context context) {
+            ServerPlayer player = context.getSender();
             if (player != null) {
-                ServerScanner.INSTANCE.schedule(() -> ServerScanner.INSTANCE.teleport(player, message));
+                ServerScanner.INSTANCE.enqueueRequest(() -> ServerScanner.INSTANCE.teleport(player, message));
             }
         }
     }
 
     /** The server's state for the player: whether it may scan, and the scan running. */
-    public static final class Status implements CustomPacketPayload {
+    public static final class Status {
 
         /**
          * QUEUED: the start of a scan reached the server, which takes it up on its next tick (sent at once from the
@@ -224,8 +246,7 @@ public final class Net {
          */
         public static final int IDLE = 0, RUNNING = 1, BUSY = 2, SENDING = 3, QUEUED = 4;
 
-        public static final Type<Status> TYPE = new Type<>(id("status"));
-        public static final StreamCodec<FriendlyByteBuf, Status> CODEC = StreamCodec.of((buf, status) -> {
+        private static final Codec<Status> CODEC = new Codec<>((buf, status) -> {
             buf.writeVarInt(status.protocol);
             buf.writeBoolean(status.allowed);
             buf.writeBoolean(status.teleportAllowed);
@@ -266,17 +287,12 @@ public final class Net {
         /** The scan running stands still: the single player game is paused. */
         public boolean paused;
 
-        @Override
-        public Type<Status> type() {
-            return TYPE;
-        }
     }
 
     /** A part of a finished report (gzipped), sent over several messages. */
-    public static final class ReportPart implements CustomPacketPayload {
+    public static final class ReportPart {
 
-        public static final Type<ReportPart> TYPE = new Type<>(id("report_part"));
-        public static final StreamCodec<FriendlyByteBuf, ReportPart> CODEC = StreamCodec.of((buf, part) -> {
+        private static final Codec<ReportPart> CODEC = new Codec<>((buf, part) -> {
             buf.writeInt(part.id);
             buf.writeInt(part.index);
             buf.writeInt(part.total);
@@ -307,11 +323,6 @@ public final class Net {
                 && data.length > 0
                 && data.length <= PART_SIZE;
         }
-
-        @Override
-        public Type<ReportPart> type() {
-            return TYPE;
-        }
     }
 
     /** A report file's name in the archive: printable ASCII only, and no longer than a saved name may be. */
@@ -340,11 +351,10 @@ public final class Net {
     }
 
     /** Asks for the list of the server's saved reports, or for one of them. */
-    public static final class ArchiveRequest implements CustomPacketPayload {
+    public static final class ArchiveRequest implements Request {
 
         public static final int LIST = 0, OPEN = 1;
-        public static final Type<ArchiveRequest> TYPE = new Type<>(id("archive_request"));
-        public static final StreamCodec<FriendlyByteBuf, ArchiveRequest> CODEC = StreamCodec.of((buf, request) -> {
+        private static final Codec<ArchiveRequest> CODEC = new Codec<>((buf, request) -> {
             buf.writeInt(request.id);
             buf.writeByte(request.action);
             writeName(buf, request.name);
@@ -370,28 +380,22 @@ public final class Net {
                 || action == OPEN && ReportFiles.describe(name, 1) != null);
         }
 
-        @Override
-        public Type<ArchiveRequest> type() {
-            return TYPE;
-        }
-
-        private static void handle(ArchiveRequest request, IPayloadContext context) {
-            ServerPlayer player = player(context);
+        private static void handle(ArchiveRequest request, NetworkEvent.Context context) {
+            ServerPlayer player = context.getSender();
             if (player == null || !request.valid()) {
                 return;
             }
             if (!ServerReports.INSTANCE.enqueue(player, request)) {
-                context.reply(new ArchiveCatalog(request.id, ArchiveCatalog.BUSY, new ArrayList<>()));
+                CHANNEL.reply(new ArchiveCatalog(request.id, ArchiveCatalog.BUSY, List.of()), context);
             }
         }
     }
 
     /** The server's answer: the list of its saved reports, or why it can't give it (or the file asked for). */
-    public static final class ArchiveCatalog implements CustomPacketPayload {
+    public static final class ArchiveCatalog {
 
         public static final int OK = 0, DENIED = 1, FAILED = 2, BUSY = 3;
-        public static final Type<ArchiveCatalog> TYPE = new Type<>(id("archive_catalog"));
-        public static final StreamCodec<FriendlyByteBuf, ArchiveCatalog> CODEC = StreamCodec.of((buf, catalog) -> {
+        private static final Codec<ArchiveCatalog> CODEC = new Codec<>((buf, catalog) -> {
             if (catalog.saved.size() > ReportFiles.KEEP) {
                 throw new IllegalArgumentException("Archive catalog is too large");
             }
@@ -435,30 +439,19 @@ public final class Net {
             this.status = status;
             this.saved.addAll(saved);
         }
-
-        @Override
-        public Type<ArchiveCatalog> type() {
-            return TYPE;
-        }
     }
 
     /** A part of a saved report the player asked the server for. */
-    public static final class ArchivePart implements CustomPacketPayload {
+    public static final class ArchivePart {
 
-        public static final Type<ArchivePart> TYPE = new Type<>(id("archive_part"));
-        public static final StreamCodec<FriendlyByteBuf, ArchivePart> CODEC = StreamCodec.of(
-            (buf, part) -> ReportPart.CODEC.encode(buf, part.part),
-            buf -> new ArchivePart(ReportPart.CODEC.decode(buf)));
+        private static final Codec<ArchivePart> CODEC = new Codec<>(
+            (buf, part) -> ReportPart.CODEC.encode.accept(buf, part.part),
+            buf -> new ArchivePart(ReportPart.CODEC.decode.apply(buf)));
 
         public final ReportPart part;
 
         public ArchivePart(ReportPart part) {
             this.part = part;
-        }
-
-        @Override
-        public Type<ArchivePart> type() {
-            return TYPE;
         }
     }
 }

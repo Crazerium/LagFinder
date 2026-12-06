@@ -6,7 +6,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.resources.language.I18n;
 import net.minecraft.util.Mth;
-import net.neoforged.neoforge.client.event.RenderGuiEvent;
+import net.minecraftforge.client.event.RenderGuiEvent;
 
 import lagfinder.Dims;
 import lagfinder.client.gui.GuiLagFinder;
@@ -28,8 +28,7 @@ public final class HudOverlay {
 
     public void onOverlay(RenderGuiEvent.Post event) {
         Minecraft mc = Minecraft.getInstance();
-        if (mc.getDebugOverlay()
-            .showDebugScreen() || mc.screen instanceof GuiLagFinder || mc.options.hideGui) {
+        if (mc.options.renderDebug || mc.screen instanceof GuiLagFinder || mc.options.hideGui) {
             return;
         }
         GuiGraphics before = Gfx.set(event.getGuiGraphics());

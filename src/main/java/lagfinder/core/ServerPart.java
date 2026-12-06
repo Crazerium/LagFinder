@@ -17,7 +17,7 @@ public enum ServerPart {
     CHUNK_LOADING("chunk_loading", "Waiting for chunks"),
     /** Datapack functions run every tick ({@code ServerFunctionManager.tick}). */
     FUNCTIONS("functions", "Datapack functions"),
-    /** Chunks sent to the players ({@code PlayerChunkSender.sendNextChunks}). */
+    /** Chunks sent to the players ({@code ChunkMap.playerLoadedChunk}). */
     CHUNK_SENDING("chunk_sending", "Chunks sent to players"),
     /** The rest of the tick, that nothing else measured. */
     REST("rest", "Rest of the tick");

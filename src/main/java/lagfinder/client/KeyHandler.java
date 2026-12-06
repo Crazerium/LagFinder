@@ -6,8 +6,7 @@ import com.mojang.blaze3d.platform.InputConstants;
 
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
-import net.neoforged.neoforge.client.event.ClientTickEvent;
-import net.neoforged.neoforge.client.event.RegisterKeyMappingsEvent;
+import net.minecraftforge.client.event.RegisterKeyMappingsEvent;
 
 import lagfinder.client.gui.GuiLagFinder;
 
@@ -42,7 +41,7 @@ public final class KeyHandler {
         return OPEN.matches(keyCode, 0);
     }
 
-    static void onClientTick(ClientTickEvent.Post event) {
+    static void onClientTick() {
         Minecraft mc = Minecraft.getInstance();
         while (OPEN.consumeClick()) {
             if (mc.screen == null) {

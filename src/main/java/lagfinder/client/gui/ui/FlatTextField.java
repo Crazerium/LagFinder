@@ -125,8 +125,6 @@ public class FlatTextField {
                 boxY + (boxHeight - 8) / 2,
                 Theme.TEXT_DISABLED);
         }
-        box.render(Gfx.g(), -1, -1, Minecraft.getInstance()
-            .getTimer()
-            .getGameTimeDeltaPartialTick(true));
+        box.render(Gfx.g(), -1, -1, Minecraft.getInstance().getPartialTick());
     }
 }

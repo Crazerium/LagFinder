@@ -11,12 +11,13 @@ import java.util.Map;
 import java.util.Queue;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ConcurrentLinkedQueue;
 
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.Level;
-import net.neoforged.neoforge.server.ServerLifecycleHooks;
+import net.minecraftforge.server.ServerLifecycleHooks;
 
 import lagfinder.Config;
 import lagfinder.LagFinder;
@@ -39,6 +40,7 @@ public final class ServerScanner {
     /** Report parts sent a tick, so a big report doesn't flood the connection. */
     private static final int PARTS_PER_TICK = 6;
 
+    private final Queue<Runnable> requests = new ArrayBlockingQueue<>(64);
     private final Queue<Runnable> tasks = new ConcurrentLinkedQueue<>();
     private ProfileSession session;
     private UUID owner;
@@ -47,7 +49,7 @@ public final class ServerScanner {
     private long tickStart;
     /** Whether MinecraftServer.tickServer() marks the ticks (its mixin applied); the tick events do otherwise. */
     private volatile boolean tickHooked;
-    /** Whether the worlds' ticks are marked around NeoForge's world tick events (their mixin applied). */
+    /** Whether the worlds' ticks are marked around Forge's world tick events (their mixin applied). */
     private volatile boolean worldHooked;
     /** Whether the server's tick ran in this round of the integrated server's (it doesn't while the game is paused). */
     private boolean ticked;
@@ -83,15 +85,17 @@ public final class ServerScanner {
     /** Where the server keeps its reports (the last {@link ReportFiles#KEEP}). */
     public static File folder() {
         MinecraftServer server = ServerLifecycleHooks.getCurrentServer();
-        File root = (server != null ? server.getServerDirectory() : java.nio.file.Path.of(""))
-            .toAbsolutePath()
-            .toFile();
+        File root = server != null ? server.getServerDirectory() : new File(".");
         return new File(new File(root, "lagfinder"), "reports");
     }
 
     /** Runs the task on the server thread at the start of the next tick (before it is measured). */
     public void schedule(Runnable task) {
         tasks.add(task);
+    }
+
+    public boolean enqueueRequest(Runnable task) {
+        return requests.offer(task);
     }
 
     /** Whether the player may scan: {@code lagfinder.scan}, operators by default. */
@@ -166,6 +170,10 @@ public final class ServerScanner {
      */
     public void cancel(ServerPlayer player) {
         if (!isOnline(player)) {
+            return;
+        }
+        if (!canScan(player)) {
+            sendStatus(player, "lagfinder.message.not_allowed");
             return;
         }
         boolean mine = player.getUUID()
@@ -255,6 +263,8 @@ public final class ServerScanner {
             status.state = Net.Status.IDLE;
             status.progress = 0;
             status.secondsLeft = 0;
+            status.totalSeconds = 0;
+            status.paused = false;
         }
         Net.sendTo(status, player);
     }
@@ -353,13 +363,24 @@ public final class ServerScanner {
     }
 
     private void runTasks() {
+        for (int i = 0; i < 16; i++) {
+            Runnable request = requests.poll();
+            if (request == null) {
+                break;
+            }
+            runTask(request);
+        }
         Runnable task;
         while ((task = tasks.poll()) != null) {
-            try {
-                task.run();
-            } catch (Throwable t) {
-                LagFinder.LOG.error("LagFinder task failed", t);
-            }
+            runTask(task);
+        }
+    }
+
+    private static void runTask(Runnable task) {
+        try {
+            task.run();
+        } catch (Throwable t) {
+            LagFinder.LOG.error("LagFinder task failed", t);
         }
     }
 
@@ -406,7 +427,7 @@ public final class ServerScanner {
     }
 
     /**
-     * A world's tick starts: called just before NeoForge's world tick start event (MixinMinecraftServer), so the
+     * A world's tick starts: called just before Forge's world tick start event (MixinMinecraftServer), so the
      * world's time holds every mod's handlers of it, whatever their priority and order.
      */
     public void worldStarts(Level world) {
@@ -414,7 +435,7 @@ public final class ServerScanner {
         beginWorld(world);
     }
 
-    /** A world's tick ends: called just after NeoForge's world tick end event. */
+    /** A world's tick ends: called just after Forge's world tick end event. */
     public void worldEnds(Level world) {
         endWorld(world);
     }
@@ -570,6 +591,7 @@ public final class ServerScanner {
         generation++;
         ServerReports.INSTANCE.reset();
         stop();
+        requests.clear();
         tasks.clear();
         outgoing.clear();
         building = false;

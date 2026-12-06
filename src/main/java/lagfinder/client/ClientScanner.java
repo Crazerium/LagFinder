@@ -11,8 +11,6 @@ import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.client.resources.language.I18n;
 import net.minecraft.network.chat.Component;
-import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
-import net.neoforged.neoforge.network.PacketDistributor;
 
 import lagfinder.Config;
 import lagfinder.LagFinder;
@@ -107,7 +105,7 @@ public final class ClientScanner {
     public boolean serverHasMod() {
         ClientPacketListener connection = Minecraft.getInstance()
             .getConnection();
-        return connection != null && connection.hasChannel(Net.Query.TYPE);
+        return connection != null && Net.present(connection.getConnection());
     }
 
     public boolean serverAllowed() {
@@ -116,9 +114,7 @@ public final class ClientScanner {
 
     /** Whether the server can list its saved reports for this player. */
     public boolean serverArchiveAvailable() {
-        ClientPacketListener connection = Minecraft.getInstance()
-            .getConnection();
-        return serverAllowed() && connection != null && connection.hasChannel(Net.ArchiveRequest.TYPE);
+        return serverAllowed();
     }
 
     public boolean teleportAllowed() {
@@ -227,9 +223,11 @@ public final class ClientScanner {
         messageAt = System.currentTimeMillis();
     }
 
-    public void sendToServer(CustomPacketPayload payload) {
-        if (serverHasMod()) {
-            PacketDistributor.sendToServer(payload);
+    public void sendToServer(Net.Request request) {
+        ClientPacketListener connection = Minecraft.getInstance()
+            .getConnection();
+        if (connection != null) {
+            Net.sendToServer(request, connection.getConnection());
         }
     }
 

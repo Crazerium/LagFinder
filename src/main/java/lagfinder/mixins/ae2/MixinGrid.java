@@ -1,5 +1,6 @@
 package lagfinder.mixins.ae2;
 
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.level.Level;
 
 import org.spongepowered.asm.mixin.Mixin;
@@ -24,7 +25,7 @@ public abstract class MixinGrid {
         at = @At(value = "INVOKE", target = "Lappeng/api/networking/IGridServiceProvider;onServerStartTick()V"),
         require = 0)
     private void lagfinder$timeServerStart(IGridServiceProvider service, Operation<Void> original) {
-        ProfileSession session = ProfileSession.current();
+        ProfileSession session = ProfileSession.currentServer();
         if (session == null) {
             original.call(service);
             return;
@@ -45,7 +46,7 @@ public abstract class MixinGrid {
             target = "Lappeng/api/networking/IGridServiceProvider;onLevelStartTick(Lnet/minecraft/world/level/Level;)V"),
         require = 0)
     private void lagfinder$timeLevelStart(IGridServiceProvider service, Level level, Operation<Void> original) {
-        ProfileSession session = ProfileSession.current();
+        ProfileSession session = ProfileSession.currentServer();
         if (session == null) {
             original.call(service, level);
             return;
@@ -66,7 +67,7 @@ public abstract class MixinGrid {
             target = "Lappeng/api/networking/IGridServiceProvider;onLevelEndTick(Lnet/minecraft/world/level/Level;)V"),
         require = 0)
     private void lagfinder$timeLevelEnd(IGridServiceProvider service, Level level, Operation<Void> original) {
-        ProfileSession session = ProfileSession.current();
+        ProfileSession session = ProfileSession.currentServer();
         if (session == null) {
             original.call(service, level);
             return;
@@ -81,11 +82,11 @@ public abstract class MixinGrid {
     }
 
     @WrapOperation(
-        method = "onServerEndTick",
+        method = "onServerEndTick()V",
         at = @At(value = "INVOKE", target = "Lappeng/api/networking/IGridServiceProvider;onServerEndTick()V"),
         require = 0)
     private void lagfinder$timeServerEnd(IGridServiceProvider service, Operation<Void> original) {
-        ProfileSession session = ProfileSession.current();
+        ProfileSession session = ProfileSession.currentServer();
         if (session == null) {
             original.call(service);
             return;
@@ -94,6 +95,27 @@ public abstract class MixinGrid {
         long start = System.nanoTime();
         try {
             original.call(service);
+        } finally {
+            session.recordNetwork(this, service, false, start, outer);
+        }
+    }
+
+    @WrapOperation(
+        method = "onServerEndTick(Lnet/minecraft/server/MinecraftServer;)V",
+        at = @At(
+            value = "INVOKE",
+            target = "Lappeng/api/networking/IGridServiceProvider;onServerEndTick(Lnet/minecraft/server/MinecraftServer;)V"),
+        require = 0)
+    private void lagfinder$timeGtoServerEnd(IGridServiceProvider service, MinecraftServer server, Operation<Void> original) {
+        ProfileSession session = ProfileSession.currentServer();
+        if (session == null) {
+            original.call(service, server);
+            return;
+        }
+        long outer = session.enter();
+        long start = System.nanoTime();
+        try {
+            original.call(service, server);
         } finally {
             session.recordNetwork(this, service, false, start, outer);
         }

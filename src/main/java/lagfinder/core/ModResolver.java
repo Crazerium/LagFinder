@@ -7,8 +7,8 @@ import java.util.concurrent.ConcurrentHashMap;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.block.Block;
-import net.neoforged.fml.ModList;
-import net.neoforged.neoforgespi.language.IModInfo;
+import net.minecraftforge.fml.ModList;
+import net.minecraftforge.forgespi.language.IModInfo;
 
 import lagfinder.LagFinder;
 
@@ -19,7 +19,7 @@ import lagfinder.LagFinder;
 public final class ModResolver {
 
     public static final String MINECRAFT = "Minecraft";
-    public static final String FORGE = "NeoForge";
+    public static final String FORGE = "Forge";
     public static final String JAVA = "Java";
     /** Libraries bundled with the game (Netty, Guava, LWJGL...): no mod's code. */
     public static final String LIBRARIES = "Libraries";
@@ -40,7 +40,7 @@ public final class ModResolver {
         if (modId == null || modId.isEmpty() || "minecraft".equals(modId)) {
             return MINECRAFT;
         }
-        if ("neoforge".equals(modId)) {
+        if ("forge".equals(modId)) {
             return FORGE;
         }
         try {
@@ -83,7 +83,7 @@ public final class ModResolver {
         if (name.startsWith("net.minecraft.") || name.startsWith("com.mojang.")) {
             return MINECRAFT;
         }
-        if (name.startsWith("net.neoforged.")) {
+        if (name.startsWith("net.minecraftforge.")) {
             return FORGE;
         }
         if (name.startsWith("lagfinder.")) {
@@ -127,7 +127,7 @@ public final class ModResolver {
         if (name.startsWith("net.minecraft.")) {
             return MINECRAFT;
         }
-        if (name.startsWith("net.neoforged.")) {
+        if (name.startsWith("net.minecraftforge.")) {
             return FORGE;
         }
         if (name.startsWith("lagfinder.")) {

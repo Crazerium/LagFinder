@@ -76,8 +76,7 @@ public final class Node {
     private int[] steadyHistogram;
     private boolean gtChecked, gtTile, gtActive, gtHasSample;
     private int gtLastCheck = Integer.MIN_VALUE;
-    private static final Class<?> GT_TILE = gtClass();
-    private static final Method GT_IS_ACTIVE = gtMethod();
+    private static final GtActivity GT_ACTIVITY = GtActivity.load();
     /**
      * Per bucket of time: the time spent in it, and the worst single period (nanoseconds, as floats); null until a
      * thing in the world was active in many of them. Most things are active only in a few (an item on the ground, an
@@ -141,29 +140,26 @@ public final class Node {
         }
     }
 
-    private static Class<?> gtClass() {
-        try {
-            return Class
-                .forName("gregtech.api.interfaces.tileentity.IGregTechTileEntity", false, Node.class.getClassLoader());
-        } catch (Throwable ex) {
-            return null;
-        }
-    }
+    private record GtActivity(Class<?> tile, Class<?> recipeMachine, Method machine, Method active) {
 
-    private static Method gtMethod() {
-        if (GT_TILE == null) {
-            return null;
-        }
-        try {
-            return GT_TILE.getMethod("isActive");
-        } catch (ReflectiveOperationException ex) {
-            return null;
+        private static GtActivity load() {
+            try {
+                ClassLoader loader = Node.class.getClassLoader();
+                Class<?> tile = Class.forName(
+                    "com.gregtechceu.gtceu.api.blockentity.MetaMachineBlockEntity", false, loader);
+                Class<?> recipeMachine = Class.forName(
+                    "com.gregtechceu.gtceu.api.machine.feature.IRecipeLogicMachine", false, loader);
+                return new GtActivity(tile, recipeMachine, tile.getMethod("getMetaMachine"),
+                    recipeMachine.getMethod("isActive"));
+            } catch (ReflectiveOperationException | LinkageError e) {
+                return null;
+            }
         }
     }
 
     void recordGtActivity(Object tile, long nanos, int period) {
         if (!gtChecked) {
-            gtTile = GT_TILE != null && GT_IS_ACTIVE != null && GT_TILE.isInstance(tile);
+            gtTile = GT_ACTIVITY != null && GT_ACTIVITY.tile.isInstance(tile);
             gtChecked = true;
             gtLastCheck = period - (20 - (System.identityHashCode(tile) & 0x7FFFFFFF) % 20);
         }
@@ -173,7 +169,12 @@ public final class Node {
         if (period - gtLastCheck >= 20) {
             gtLastCheck = period;
             try {
-                gtActive = Boolean.TRUE.equals(GT_IS_ACTIVE.invoke(tile));
+                Object machine = GT_ACTIVITY.machine.invoke(tile);
+                if (!GT_ACTIVITY.recipeMachine.isInstance(machine)) {
+                    gtTile = false;
+                    return;
+                }
+                gtActive = Boolean.TRUE.equals(GT_ACTIVITY.active.invoke(machine));
                 gtHasSample = true;
             } catch (ReflectiveOperationException ex) {
                 gtTile = false;

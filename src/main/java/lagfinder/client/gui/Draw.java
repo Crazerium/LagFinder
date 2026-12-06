@@ -28,8 +28,9 @@ public final class Draw {
     private Draw() {}
 
     private static void vertex(VertexConsumer buffer, Matrix4f matrix, double x, double y, int argb) {
-        buffer.addVertex(matrix, (float) x, (float) y, 0f)
-            .setColor(argb);
+        buffer.vertex(matrix, (float) x, (float) y, 0f)
+            .color(argb)
+            .endVertex();
     }
 
     /** The area under a line down to {@code baseY}, each point in its own colors at the line and at the base. */
