@@ -17,11 +17,11 @@ public final class Mouse {
 
     private Mouse() {}
 
-    /** The wheel was turned (notches, up positive) with the mouse at the window point given. */
-    static void wheel(double notches, double screenX, double screenY) {
+    static void wheel(double notches, double guiX, double guiY) {
+        Window window = Minecraft.getInstance().getWindow();
         eventWheel = (int) Math.round(notches * 120);
-        eventX = toPixelX(screenX);
-        eventY = toPixelY(screenY);
+        eventX = (int) (guiX * window.getWidth() / Math.max(1, window.getGuiScaledWidth()));
+        eventY = window.getHeight() - 1 - (int) (guiY * window.getHeight() / Math.max(1, window.getGuiScaledHeight()));
     }
 
     static void clearEvent() {

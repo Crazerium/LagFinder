@@ -3,9 +3,11 @@ package lagfinder.client;
 import java.util.IdentityHashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.regex.Pattern;
 
 import net.minecraft.client.resources.language.I18n;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.locale.Language;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -21,6 +23,7 @@ public final class Names {
     private static final Map<ReportEntry, String> NAMES = new IdentityHashMap<>();
     private static final Map<ReportEntry, Object> ICONS = new IdentityHashMap<>();
     private static final Object NONE = new Object();
+    private static final Pattern NAME_ARGUMENT = Pattern.compile("%(?:\\d+\\$)?s");
 
     private Names() {}
 
@@ -63,31 +66,30 @@ public final class Names {
     }
 
     private static String find(ReportEntry entry) {
-        String translated = translatedName(entry.translationKey);
-        if (translated != null) {
-            return translated;
+        if (entry.translationKey != null) {
+            String translated = Language.getInstance().getOrDefault(entry.translationKey, "");
+            if (isDisplayName(translated)) {
+                return translated.replace("%%", "%");
+            }
         }
         ItemStack stack = icon(entry);
         if (stack != null) {
             try {
                 String name = stack.getHoverName()
                     .getString();
-                if (name != null && !name.isEmpty()) {
+                if (isDisplayName(name)) {
                     return name;
                 }
             } catch (Throwable ignored) {
                 // The server's name then.
             }
         }
-        return entry.name;
+        return entry.item != null && !isDisplayName(entry.name) ? entry.item : entry.name;
     }
 
-    private static String translatedName(String key) {
-        if (key == null || !I18n.exists(key)) {
-            return null;
-        }
-        String name = I18n.get(key);
-        return name == null || name.isEmpty() ? null : name;
+    private static boolean isDisplayName(String name) {
+        return name != null && !name.isBlank() && !name.startsWith("Format error: ")
+            && !NAME_ARGUMENT.matcher(name).find();
     }
 
     /** The item standing for the line (its own or its kind's), or null. */
