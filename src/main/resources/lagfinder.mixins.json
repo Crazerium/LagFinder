@@ -3,6 +3,7 @@
   "minVersion": "0.8",
   "package": "lagfinder.mixins",
   "compatibilityLevel": "JAVA_17",
+  "plugin": "lagfinder.mixins.ModMixinPlugin",
   "refmap": "lagfinder.refmap.json",
   "mixins": [
     "MixinBlockEntity",
@@ -16,7 +17,15 @@
     "MixinServerLevel"
   ],
   "client": [
-    "client.MixinIntegratedServer"
+    "client.MixinIntegratedServer",
+    "client.MixinMinecraft",
+    "client.MixinRenderSystem",
+    "client.MixinBlockEntityRenderDispatcher",
+    "client.MixinEntityRenderDispatcher",
+    "client.MixinClientLevel",
+    "client.MixinLevelRenderer",
+    "client.MixinRenderSectionManager",
+    "client.MixinWorldSlice"
   ],
   "injectors": {
     "defaultRequire": 0

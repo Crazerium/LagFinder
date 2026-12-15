@@ -112,6 +112,11 @@ tasks.named('assemble').configure {
     dependsOn 'jarJar'
 }
 
+tasks.named('compileJava', JavaCompile).configure {
+    outputs.file(layout.buildDirectory.file("tmp/compileJava/${mod_id}.refmap.json")).withPropertyName('mixinRefmap')
+    outputs.file(layout.buildDirectory.file('tmp/compileJava/compileJava-mappings.tsrg')).withPropertyName('mixinMappings')
+}
+
 tasks.withType(JavaCompile).configureEach {
     options.encoding = 'UTF-8'
     options.release = 17

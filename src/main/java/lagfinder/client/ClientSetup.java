@@ -20,11 +20,6 @@ public final class ClientSetup {
                 KeyHandler.onClientTick();
             }
         });
-        MinecraftForge.EVENT_BUS.addListener((TickEvent.RenderTickEvent event) -> {
-            if (event.phase == TickEvent.Phase.START) {
-                ClientScanner.INSTANCE.onFrameStart();
-            }
-        });
         MinecraftForge.EVENT_BUS.addListener(
             (ClientPlayerNetworkEvent.LoggingIn event) -> {
                 ClientScanner.INSTANCE.onConnect();

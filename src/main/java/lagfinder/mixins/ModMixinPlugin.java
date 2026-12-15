@@ -1,4 +1,4 @@
-package lagfinder.mixins.ae2;
+package lagfinder.mixins;
 
 import java.util.List;
 import java.util.Set;
@@ -9,15 +9,15 @@ import org.objectweb.asm.tree.ClassNode;
 import org.spongepowered.asm.mixin.extensibility.IMixinConfigPlugin;
 import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
 
-/** Applies the AE2 mixins only where AE2 is installed. */
-public final class Ae2MixinPlugin implements IMixinConfigPlugin {
+public final class ModMixinPlugin implements IMixinConfigPlugin {
 
-    private boolean present;
+    private boolean ae2, embeddium;
 
     @Override
     public void onLoad(String mixinPackage) {
-        present = LoadingModList.get()
-            .getModFileById("ae2") != null;
+        LoadingModList mods = LoadingModList.get();
+        ae2 = mods.getModFileById("ae2") != null;
+        embeddium = mods.getModFileById("embeddium") != null;
     }
 
     @Override
@@ -27,7 +27,10 @@ public final class Ae2MixinPlugin implements IMixinConfigPlugin {
 
     @Override
     public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
-        return present;
+        if (targetClassName.startsWith("appeng.")) {
+            return ae2;
+        }
+        return !targetClassName.startsWith("me.jellysquid.mods.sodium.") || embeddium;
     }
 
     @Override

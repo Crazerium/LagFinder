@@ -16,6 +16,8 @@ This branch builds LagFinder for Minecraft 1.20.1 and Forge 47.4.20 using the of
   tracking, waiting for chunks, autosave) and **AE2 networks** (AE2 15.x, including the GTO builds): each grid named by its controller's place
   and node count, the machines it ticked by kind and place, and its services (channels, crafting, storage, energy...).
   Each thing counts only its own time. Full or light (one tick in four) scans.
+- **Client – FPS** measures block entity and entity renderers, client ticks, Forge event listeners, lighting and
+  chunk updates on the render thread. It works on servers without LagFinder and saves the report on this computer.
 - **Methods**: samples the server thread every few milliseconds, like Spark, and opens the call tree when it ends:
   method by method and by mod, the hot methods by their own time, search and the hottest path.
 - **Objects**: the server's heap by class and mod, counted a few times along the scan, with its use over time and
@@ -29,12 +31,12 @@ This branch builds LagFinder for Minecraft 1.20.1 and Forge 47.4.20 using the of
   block entity and in its AE2 network; the one under the crosshair in more detail.
 - **Logs** lists this computer's reports or the server's shared archive (for those with `lagfinder.scan`).
 - **Settings**: the client's settings, and in single player the world's server settings.
-- Reports are saved on the server under `lagfinder/reports` and on the client that asked under `lagfinder/reports`
-  of its game folder (the last 50 each).
+- The client keeps its last 50 reports in `lagfinder/reports`. The server keeps its last 50 server reports in the same
+  folder under its working directory.
 - The report window: health tiles, the main suspect, tabs per category, mod → kind tree with average, peak and
   spikes, search and sort, cards per instance with **Teleport**, **Highlight** (outline through walls, a beam and the
-  HUD) and **Copy**, the TPS graph with the picked thing's load, and a click on the graph for what lagged then.
-- Install on the server and on the clients that scan. The channel is optional: players without the mod join as usual.
+  HUD) and **Copy**, the TPS or FPS graph with the picked thing's load, and a click on the graph for what lagged then.
+- Install on the server for server scans and on each client that scans. Players without the mod can join as usual.
 - Permissions go through Forge's PermissionAPI: `lagfinder.scan` and `lagfinder.teleport`, by default operators
   and the owner of a single player world. A permission plugin such as LuckPerms can grant them to ranks when it is
   the server's permission handler (`permissionHandler` in the world's `serverconfig/forge-server.toml`). Server settings are in
@@ -56,6 +58,10 @@ with JDK 21 installed. The LagFinder jar still targets Java 17.
   measured inside it (an event a tile entity posts, the AE2 networks AE2's tick handler ticks) is counted where it
   belongs. A block entity reloaded with its chunk stays the same entry in the report. Server scans require
   LagFinder on the server and the `lagfinder.scan` permission.
+- **Client – FPS** (key **6**) closes the window when you start. Play normally, then press **L** and choose
+  **Open report**. The report shows frame times and estimated FPS costs. It tracks time spent waiting for the
+  frame limiter or VSync separately. Chunk timings cover work on the render thread, including section preparation
+  and mesh uploads with Embeddium. They exclude background workers and GPU execution time.
 - **Methods**: samples the server's or the client's thread, like Spark, and opens the call tree when it ends (see
   below).
 - **Objects**: counts the objects in the heap by class a few times along the scan and opens the memory window when
@@ -68,7 +74,7 @@ the two sides are added up into one report, opened in the usual window: one call
 of both heaps, what both threads created. In single player both sides run in the same Java, so the heap and all
 threads' allocations are counted once there. Server TPS and Steady scans run on the server.
 
-Pick the kind of scan with a click on its card or with its number (**1**–**5**). Pick the duration on the slider (marks at 10 s, 30 s, 1, 2, 5 and 10 min; a click on a mark picks it) or type it in
+Pick the kind of scan with a click on its card or with its number (**1**–**6**). Pick the duration on the slider (marks at 10 s, 30 s, 1, 2, 5 and 10 min; a click on a mark picks it) or type it in
 the box next to it: `45`, `90s`, `2m`, `1m 30s`, `1:30` (5 s to 1 h; the server may allow less). A progress bar shows
 how far along it is (also on the HUD when the window is closed). When it ends, **Open report** becomes available.
 
@@ -196,7 +202,7 @@ permissions are checked again after disk reads and on every tick of an active tr
 
 ## Config
 
-`config/lagfinder-client.toml` stores highlight duration and world label settings. The world's
+`config/lagfinder-client.toml` stores the frame spike threshold (`spikeFpsMs`), highlight duration and world label settings. The world's
 `serverconfig/lagfinder-server.toml` stores teleporting, the longest scan, spike thresholds, the light scan rate,
 Methods' sampling interval (`sampleIntervalMs`, 5 ms by default), and Objects and Allocations settings
 (`heapSnapshots`, `heapLiveOnly`, `allocSampleRate`). Forge's permission handler controls who can scan and teleport.

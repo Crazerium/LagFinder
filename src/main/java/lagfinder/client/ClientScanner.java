@@ -15,7 +15,6 @@ import net.minecraft.network.chat.Component;
 import lagfinder.Config;
 import lagfinder.LagFinder;
 import lagfinder.client.gui.GuiLagFinder;
-import lagfinder.core.Describer;
 import lagfinder.core.LagFilter;
 import lagfinder.core.ProfileSession;
 import lagfinder.core.Report;
@@ -25,10 +24,11 @@ import lagfinder.core.ScanFocus;
 import lagfinder.core.ScanMode;
 import lagfinder.core.ScanSide;
 import lagfinder.network.Net;
+import lagfinder.server.EventTiming;
 
 /**
  * The client's side of scanning: asks the server for tick scans and follows them, scans this client's own thread
- * (its methods, objects or allocations) frame by frame, or both at once, puts the server's report together from its
+ * frame by frame, or both at once, puts the server's report together from its
  * parts, adds the two reports of a scan of both sides up into one, and keeps the last report for the window.
  */
 public final class ClientScanner {
@@ -67,7 +67,8 @@ public final class ClientScanner {
 
     /** This client's scan running, and when its frame being measured started (0 before the first). */
     private ProfileSession frameSession;
-    private long frameStart;
+    private long frameStart, refreshListenersAt;
+    private int fpsBefore;
 
     /** Parts of a report taken at most: about 64 MB, far more than any report; a claim of more is refused. */
     private static final int MAX_PARTS = (ReportFiles.MAX_BYTES + Net.PART_SIZE - 1) / Net.PART_SIZE;
@@ -239,14 +240,18 @@ public final class ClientScanner {
     /**
      * Starts a scan on the side asked: the server's ticks, this client's frames, or both at once. Of a scan of the
      * server's ticks, the report leaves out what the filter says (null: nothing is left out), and a {@code light} one
-     * measures one tick in a few. This client is only scanned for its methods, objects or allocations.
+     * measures one tick in a few.
      */
     public void start(ScanSide side, int seconds, ScanFocus focus, LagFilter filter, boolean light) {
         if (isActive()) {
             return;
         }
-        if (focus == ScanFocus.LAG || focus == ScanFocus.STEADY) {
+        if (focus == ScanFocus.STEADY || focus == ScanFocus.LAG && side == ScanSide.BOTH) {
             side = ScanSide.SERVER;
+        }
+        Minecraft mc = Minecraft.getInstance();
+        if (side.client() && mc.level == null) {
+            return;
         }
         if (side.server() && !serverAllowed()) {
             tell(serverHasMod() ? "lagfinder.message.not_allowed" : "lagfinder.message.no_server_mod");
@@ -261,8 +266,7 @@ public final class ClientScanner {
         progress = 0;
         held = null;
         heldData = null;
-        sameJvm = Minecraft.getInstance()
-            .isSingleplayer();
+        sameJvm = mc.isSingleplayer();
         tell(null);
         if (side.server()) {
             serverPhase = Phase.REQUESTED;
@@ -280,10 +284,22 @@ public final class ClientScanner {
                 Thread.currentThread(),
                 seconds * 1_000_000_000L,
                 Config.spikeFpsMs,
-                new Describer());
+                new ClientDescriber());
+            fpsBefore = mc.getFps();
+            int cap = mc.getWindow().getFramerateLimit();
+            if (cap >= 260) {
+                cap = 0;
+            }
+            if (mc.options.enableVsync().get()) {
+                int refresh = mc.getWindow().getRefreshRate();
+                if (refresh > 0 && (cap == 0 || refresh < cap)) {
+                    cap = refresh;
+                }
+            }
+            frameSession.setFrameCap(cap);
+            refreshListenersAt = 0;
             frameStart = 0;
             frameSession.startFor(focus);
-            ProfileSession.setClient(frameSession);
             clientPhase = Phase.RUNNING;
         }
     }
@@ -314,6 +330,7 @@ public final class ClientScanner {
             }
         }
         ProfileSession.setClient(null);
+        EventTiming.uninstall(ScanMode.FPS);
         frameSession = null;
         frameStart = 0;
     }
@@ -547,7 +564,7 @@ public final class ClientScanner {
     }
 
     /** A frame starts: the one before it ends, and this client's scan ends when its time is up. */
-    void onFrameStart() {
+    public void onFrameStart() {
         if (frameSession == null) {
             return;
         }
@@ -555,8 +572,9 @@ public final class ClientScanner {
         if (frameStart != 0) {
             frameSession.endPeriod(frameStart, now - frameStart);
         }
-        if (frameSession.isDone(now)) {
+        if (frameStart != 0 && frameSession.isDone(now)) {
             ProfileSession session = frameSession;
+            int before = fpsBefore;
             stopFrames(false);
             clientPhase = Phase.RECEIVING;
             String source = sourceName();
@@ -565,6 +583,7 @@ public final class ClientScanner {
                 Thread writer = new Thread(() -> {
                     try {
                         Report built = session.buildReport(source);
+                        built.rateBefore = before;
                         session.completeReport(built);
                         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
                         built.write(bytes);
@@ -591,6 +610,13 @@ public final class ClientScanner {
                 tell("lagfinder.message.failed");
             }
             return;
+        }
+        if (focus == ScanFocus.LAG && (frameStart == 0 || now >= refreshListenersAt)) {
+            EventTiming.install(ScanMode.FPS);
+            refreshListenersAt = now + 1_000_000_000L;
+        }
+        if (frameStart == 0) {
+            ProfileSession.setClient(frameSession);
         }
         frameStart = System.nanoTime();
         frameSession.addOverhead(frameStart - now);

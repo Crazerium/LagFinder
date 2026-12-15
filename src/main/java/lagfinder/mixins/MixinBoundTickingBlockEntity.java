@@ -25,7 +25,7 @@ public abstract class MixinBoundTickingBlockEntity {
             target = "Lnet/minecraft/world/level/block/entity/BlockEntityTicker;tick(Lnet/minecraft/world/level/Level;Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;Lnet/minecraft/world/level/block/entity/BlockEntity;)V"))
     private void lagfinder$timeBlockEntity(BlockEntityTicker<BlockEntity> ticker, Level level, BlockPos pos,
         BlockState state, BlockEntity tile, Operation<Void> original) {
-        ProfileSession session = level.isClientSide() ? null : ProfileSession.current();
+        ProfileSession session = ProfileSession.current();
         if (session == null) {
             original.call(ticker, level, pos, state, tile);
             return;

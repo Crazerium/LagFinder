@@ -11,6 +11,7 @@ import java.util.Locale;
 import java.util.Map;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.SectionPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
 
@@ -112,6 +113,7 @@ public final class ProfileSession {
     private final IdentityHashMap<Node, long[]> computerStats = new IdentityHashMap<>();
     /** Block ticks by world, block and chunk. */
     private final Map<Level, IdentityHashMap<Object, HashMap<Long, Node>>> blockTicks = new IdentityHashMap<>();
+    private final Map<Level, IdentityHashMap<Object, HashMap<Long, Node>>> sectionsAt = new IdentityHashMap<>();
     private final Map<Level, IdentityHashMap<Object, HashMap<Long, Node>>> lightAt = new IdentityHashMap<>();
     private final Map<Level, IdentityHashMap<Object, HashMap<Long, Node>>> neighborsAt = new IdentityHashMap<>();
     private final Map<Long, WorldTask.Key> worldTaskKeys = new HashMap<>();
@@ -537,7 +539,8 @@ public final class ProfileSession {
         IdentityHashMap<Object, Node> map = leaves[category.ordinal()];
         Node node = map.get(key);
         if (node == null) {
-            node = new Node(category.hasInstances ? Node.INSTANCE : Node.TYPE, category, key);
+            boolean instance = category.hasInstances && category != Category.CHUNK_UPDATES && category != Category.LIGHTING;
+            node = new Node(instance ? Node.INSTANCE : Node.TYPE, category, key);
             map.put(key, node);
             pending.add(node);
         }
@@ -685,6 +688,16 @@ public final class ProfileSession {
         spanDepth[SPAN_PATH] = 0;
     }
 
+    public void recordSection(Level level, Object task, BlockPos origin, long start, long outer) {
+        if (closed) {
+            return;
+        }
+        long end = System.nanoTime();
+        recordAt(sectionsAt, Category.CHUNK_UPDATES, level, task, origin.getX(), origin.getY(), origin.getZ(),
+            ownTime(start, end));
+        leave(start, end, outer);
+    }
+
     private void recordAt(Map<Level, IdentityHashMap<Object, HashMap<Long, Node>>> places, Category category,
         Level world, Object key, int x, int y, int z, long nanos) {
         if (!timesThings || world == null || key == null) {
@@ -700,12 +713,14 @@ public final class ProfileSession {
             byChunk = new HashMap<>();
             byKey.put(key, byChunk);
         }
-        long chunk = ((long) (x >> 4) << 32) | ((z >> 4) & 0xFFFFFFFFL);
+        boolean section = category == Category.CHUNK_UPDATES;
+        long chunk = section ? SectionPos.asLong(x >> 4, y >> 4, z >> 4)
+            : ((long) (x >> 4) << 32) | ((z >> 4) & 0xFFFFFFFFL);
         Node node = byChunk.get(chunk);
         if (node == null) {
             node = new Node(Node.INSTANCE, category, key);
             node.live = world;
-            node.kind = LocationKind.CHUNK;
+            node.kind = section ? LocationKind.SECTION : LocationKind.CHUNK;
             node.x = x;
             node.y = y;
             node.z = z;
@@ -927,7 +942,7 @@ public final class ProfileSession {
             }
             // Unloaded worlds: their block ticks and tile entities let go of them.
             for (Map<Level, IdentityHashMap<Object, HashMap<Long, Node>>> places : Arrays
-                .asList(blockTicks, lightAt, neighborsAt)) {
+                .asList(blockTicks, lightAt, neighborsAt, sectionsAt)) {
                 for (Iterator<Map.Entry<Level, IdentityHashMap<Object, HashMap<Long, Node>>>> it = places.entrySet()
                     .iterator(); it.hasNext();) {
                     Map.Entry<Level, IdentityHashMap<Object, HashMap<Long, Node>>> entry = it.next();

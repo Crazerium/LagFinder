@@ -1,5 +1,6 @@
 package lagfinder.client.gui;
 
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.regex.Matcher;
@@ -62,7 +63,8 @@ public class GuiLagFinder extends GuiWindow {
         OBJECTS(ScanFocus.OBJECTS, Icons.CUBE, 0xFF3FB950, "lagfinder.gui.objects_title", "lagfinder.gui.objects_text",
             "lagfinder.gui.objects_help"),
         ALLOCATIONS(ScanFocus.ALLOCATIONS, Icons.ALLOCATIONS, 0xFF39C5CF, "lagfinder.gui.alloc_title",
-            "lagfinder.gui.alloc_text", "lagfinder.gui.alloc_help");
+            "lagfinder.gui.alloc_text", "lagfinder.gui.alloc_help"),
+        FPS(ScanFocus.LAG, Icons.MONITOR, 0xFFB37FEB, "lagfinder.gui.fps_title", "lagfinder.gui.fps_text", null);
 
         final ScanFocus focus;
         final String[] icon;
@@ -80,7 +82,7 @@ public class GuiLagFinder extends GuiWindow {
             this.help = help;
         }
 
-        static Card of(ScanFocus focus) {
+        static Card of(ScanFocus focus, ScanSide side) {
             switch (focus) {
                 case METHODS:
                     return METHODS;
@@ -91,7 +93,7 @@ public class GuiLagFinder extends GuiWindow {
                 case STEADY:
                     return STEADY;
                 default:
-                    return TPS;
+                    return side == ScanSide.CLIENT ? FPS : TPS;
             }
         }
     }
@@ -118,8 +120,9 @@ public class GuiLagFinder extends GuiWindow {
     private FlatTextField timeField;
     /** What was typed in the time box can't be read as a time. */
     private boolean timeInvalid;
-    private final Smooth[] cardLight = { new Smooth(0), new Smooth(0), new Smooth(0), new Smooth(0),
-        new Smooth(0) };
+    private final Smooth[] cardLight = Arrays.stream(Card.values())
+        .map(card -> new Smooth(0))
+        .toArray(Smooth[]::new);
     private final Smooth shownProgress = new Smooth(0);
     private int whatY, sideY, durationY, filterY, statusY, buttonsY;
 
@@ -338,7 +341,8 @@ public class GuiLagFinder extends GuiWindow {
         boolean active = scanner.isActive();
         for (FlatButton button : sideButtons) {
             button.active = button.id - ID_SIDE == side().ordinal();
-            button.enabled = !active && chosenCard != Card.TPS && chosenCard != Card.STEADY;
+            button.enabled = !active && chosenCard != Card.STEADY
+                && (chosenCard.focus != ScanFocus.LAG || button.id - ID_SIDE != ScanSide.BOTH.ordinal());
         }
         slider.enabled = !active;
         timeField.setEnabled(!active);
@@ -386,7 +390,11 @@ public class GuiLagFinder extends GuiWindow {
 
     /** The side the next scan runs on: the server for a tick scan, the one picked for the others. */
     private static ScanSide side() {
-        return chosenCard == Card.TPS || chosenCard == Card.STEADY ? ScanSide.SERVER : chosenSide;
+        return switch (chosenCard) {
+            case TPS, STEADY -> ScanSide.SERVER;
+            case FPS -> ScanSide.CLIENT;
+            default -> chosenSide;
+        };
     }
 
     private boolean canStart() {
@@ -450,12 +458,21 @@ public class GuiLagFinder extends GuiWindow {
                     chosenCard.focus,
                     filter(),
                     chosenCard == Card.TPS && chosenLight);
+                if (chosenCard == Card.FPS && scanner.isActive()) {
+                    mc.setScreen(null);
+                    return;
+                }
             }
         } else if (button.id == ID_OPEN && scanner.report() != null) {
             open(mc, scanner.report());
             return;
         } else if (button.id >= ID_SIDE && button.id < ID_SIDE + sideButtons.length) {
-            chosenSide = ScanSide.values()[button.id - ID_SIDE];
+            ScanSide selected = ScanSide.values()[button.id - ID_SIDE];
+            if (chosenCard.focus == ScanFocus.LAG) {
+                choose(Card.of(ScanFocus.LAG, selected));
+            } else {
+                chosenSide = selected;
+            }
         } else if (button.id == ID_MODE_LIGHT || button.id == ID_MODE_FULL) {
             chosenLight = button.id == ID_MODE_LIGHT;
         } else if (button.id == ID_FILTER_AVERAGE || button.id == ID_FILTER_PEAK) {
@@ -618,6 +635,9 @@ public class GuiLagFinder extends GuiWindow {
                 return I18n.get(card.title) + "\n" + I18n.get(card.help);
             }
         }
+        if (chosenCard.focus == ScanFocus.LAG && sideButtons[ScanSide.BOTH.ordinal()].isMouseOver(mouseX, mouseY)) {
+            return I18n.get("lagfinder.tip.both_lag");
+        }
         if (chosenCard != Card.TPS) {
             return Theme.inside(mouseX, mouseY, contentLeft, filterY, contentRight, filterY + FILTER_HEIGHT)
                 ? I18n.get("lagfinder.tip.filter_tps_only")
@@ -740,7 +760,7 @@ public class GuiLagFinder extends GuiWindow {
                     right = Math.round(progress * 100) + "%";
                     break;
                 default:
-                    title = I18n.get("lagfinder.status.running_" + keyOf(scanner.focus()));
+                    title = I18n.get("lagfinder.status.running_" + keyOf(scanner.focus(), scanner.side()));
                     right = I18n.get("lagfinder.status.left", Names.clock(scanner.secondsLeft()));
             }
             Icons.draw(Icons.SMALL_CLOCK, x0 + 7, y0 + 7, Theme.ACCENT);
@@ -762,8 +782,8 @@ public class GuiLagFinder extends GuiWindow {
                 barY,
                 filled,
                 barY + 8,
-                Theme.blend(Card.of(scanner.focus()).color, 0xFFFFFFFF, 0.3),
-                Theme.blend(Card.of(scanner.focus()).color, 0xFF000000, 0.35));
+                Theme.blend(Card.of(scanner.focus(), scanner.side()).color, 0xFFFFFFFF, 0.3),
+                Theme.blend(Card.of(scanner.focus(), scanner.side()).color, 0xFF000000, 0.35));
             if (filled - barX0 > 4) {
                 Theme.clip(barX0, barY, filled, barY + 8);
                 int shift = (int) (System.currentTimeMillis() / 60 % 12);
@@ -816,7 +836,7 @@ public class GuiLagFinder extends GuiWindow {
         fontRendererObj.drawString(
             Theme.ellipsize(
                 fontRendererObj,
-                I18n.get("lagfinder.status.hint_" + keyOf(chosenCard.focus)),
+                I18n.get("lagfinder.status.hint_" + keyOf(chosenCard.focus, side())),
                 x1 - x0 - 32),
             x0 + 25,
             y0 + 19,
@@ -832,7 +852,7 @@ public class GuiLagFinder extends GuiWindow {
     }
 
     /** The part of the translation keys naming what a scan is for: "tps", "methods", "objects", "alloc". */
-    private static String keyOf(ScanFocus focus) {
+    private static String keyOf(ScanFocus focus, ScanSide side) {
         switch (focus) {
             case METHODS:
                 return "methods";
@@ -843,7 +863,7 @@ public class GuiLagFinder extends GuiWindow {
             case STEADY:
                 return "steady";
             default:
-                return "tps";
+                return side == ScanSide.CLIENT ? "fps" : "tps";
         }
     }
 
@@ -854,7 +874,7 @@ public class GuiLagFinder extends GuiWindow {
         }
         if (focus == ScanFocus.METHODS || focus == ScanFocus.OBJECTS || focus == ScanFocus.ALLOCATIONS) {
             String side = I18n.get(where == ScanSide.CLIENT ? "lagfinder.side.client" : "lagfinder.side.server");
-            return I18n.get("lagfinder.mode." + keyOf(focus)) + " - " + side;
+            return I18n.get("lagfinder.mode." + keyOf(focus, where)) + " - " + side;
         }
         return I18n.get(where == ScanSide.CLIENT ? "lagfinder.mode.fps" : "lagfinder.mode.tps");
     }
@@ -862,9 +882,10 @@ public class GuiLagFinder extends GuiWindow {
     /** One line about a report: what it was, its length and rate. */
     static String summary(Report report) {
         return String.format(
-            "%s · %s · TPS %.1f · min %.1f",
+            "%s · %s · %s %.1f · min %.1f",
             kindName(report.side(), report.focus),
             Names.clock(report.durationSec),
+            report.mode,
             report.averageRate(),
             report.minimumRate());
     }

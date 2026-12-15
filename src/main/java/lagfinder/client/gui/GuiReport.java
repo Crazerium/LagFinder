@@ -1220,7 +1220,7 @@ public class GuiReport extends ScaledScreen {
             y0 + 30,
             null,
             I18n.get(tps ? "lagfinder.tile.avg_tps" : "lagfinder.tile.avg_fps") + "\n"
-                + I18n.get("lagfinder.report.rate_tip"));
+                + I18n.get(tps ? "lagfinder.report.rate_tip" : "lagfinder.report.rate_tip_fps"));
         x += rateWidth + gap;
 
         drawBudgetBar(x, y0 + 6, x + barWidth, averageMs, mouseX, mouseY);

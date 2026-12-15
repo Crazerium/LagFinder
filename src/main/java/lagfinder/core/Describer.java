@@ -41,9 +41,11 @@ public class Describer {
 
     public void describe(Node leaf) {
         switch (leaf.category) {
+            case TILE_RENDER:
             case TILE_ENTITIES:
                 describeTile(leaf, (BlockEntity) leaf.key);
                 break;
+            case ENTITY_RENDER:
             case ENTITIES:
             case PATHFINDING:
                 describeEntity(leaf, (Entity) leaf.key);

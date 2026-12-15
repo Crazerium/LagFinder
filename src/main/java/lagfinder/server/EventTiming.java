@@ -3,9 +3,11 @@ package lagfinder.server;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.VarHandle;
 import java.lang.reflect.Field;
+import java.util.EnumSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.eventbus.ASMEventHandler;
@@ -18,6 +20,7 @@ import net.minecraftforge.eventbus.api.IEventListener;
 import lagfinder.LagFinder;
 import lagfinder.core.Category;
 import lagfinder.core.ProfileSession;
+import lagfinder.core.ScanMode;
 
 public final class EventTiming {
 
@@ -25,6 +28,7 @@ public final class EventTiming {
     private static VarHandle listenerCache;
     private static int busId;
     private static boolean broken;
+    private static final EnumSet<ScanMode> active = EnumSet.noneOf(ScanMode.class);
 
     private static final Map<Object, Wrapped> wrapped = new IdentityHashMap<>();
     private static final Map<IEventListener, Timed> timers = new IdentityHashMap<>();
@@ -39,7 +43,7 @@ public final class EventTiming {
 
         private final IEventListener inner;
         private final Object listener;
-        private final Map<Class<?>, Key> events = new IdentityHashMap<>();
+        private final Map<Class<?>, Key> events = new ConcurrentHashMap<>();
 
         private Timed(IEventListener inner, Object listener) {
             this.inner = inner;
@@ -48,7 +52,7 @@ public final class EventTiming {
 
         @Override
         public void invoke(Event event) {
-            ProfileSession session = ProfileSession.currentServer();
+            ProfileSession session = ProfileSession.current();
             if (session == null) {
                 inner.invoke(event);
                 return;
@@ -108,11 +112,12 @@ public final class EventTiming {
     }
 
     @SuppressWarnings("unchecked")
-    public static void install() {
+    public static synchronized void install(ScanMode mode) {
         if (broken) {
             return;
         }
         try {
+            active.add(mode);
             if (listenerCache == null) {
                 lookUpFields();
             }
@@ -156,11 +161,18 @@ public final class EventTiming {
         } catch (ReflectiveOperationException | RuntimeException e) {
             broken = true;
             LagFinder.LOG.warn("LagFinder could not time Forge event listeners", e);
-            uninstall();
+            active.clear();
+            restore();
         }
     }
 
-    public static void uninstall() {
+    public static synchronized void uninstall(ScanMode mode) {
+        if (active.remove(mode) && active.isEmpty()) {
+            restore();
+        }
+    }
+
+    private static void restore() {
         for (Map.Entry<Object, Wrapped> entry : wrapped.entrySet()) {
             Wrapped cache = entry.getValue();
             listenerCache.compareAndSet(entry.getKey(), cache.timed, cache.original);

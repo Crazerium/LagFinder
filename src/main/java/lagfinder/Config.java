@@ -34,6 +34,7 @@ public final class Config {
     private static final ForgeConfigSpec.BooleanValue ALLOW_TELEPORT;
     private static final ForgeConfigSpec.IntValue MAX_SCAN_SECONDS;
     private static final ForgeConfigSpec.DoubleValue SPIKE_TPS_MS;
+    private static final ForgeConfigSpec.DoubleValue SPIKE_FPS_MS;
     private static final ForgeConfigSpec.IntValue LIGHT_SCAN_EVERY;
     private static final ForgeConfigSpec.IntValue SAMPLE_INTERVAL_MS;
     private static final ForgeConfigSpec.IntValue HEAP_SNAPSHOTS;
@@ -73,6 +74,8 @@ public final class Config {
         SERVER_SPEC = server.build();
 
         ForgeConfigSpec.Builder client = new ForgeConfigSpec.Builder();
+        SPIKE_FPS_MS = client.comment("Frame time for one measured task to count as a spike (ms).")
+            .defineInRange("spikeFpsMs", spikeFpsMs, 0.01, 1000);
         HIGHLIGHT_SECONDS = client.comment("How long a highlight stays in the world (seconds).")
             .defineInRange("highlightSeconds", highlightSeconds, 5, 3600);
         WORLD_MS_RADIUS = client.comment("How far world millisecond labels are drawn, in blocks.")
@@ -110,6 +113,7 @@ public final class Config {
             SERVER_SPEC.save();
         }
         if (CLIENT_SPEC.isLoaded()) {
+            SPIKE_FPS_MS.set(Double.parseDouble(Float.toString(spikeFpsMs)));
             HIGHLIGHT_SECONDS.set(highlightSeconds);
             WORLD_MS_RADIUS.set(worldMsRadius);
             WORLD_MS_MAX_LABELS.set(worldMsMaxLabels);
@@ -130,6 +134,7 @@ public final class Config {
             heapLiveOnly = HEAP_LIVE_ONLY.get();
             allocSampleRate = ALLOC_SAMPLE_RATE.get();
         } else if (config.getSpec() == CLIENT_SPEC) {
+            spikeFpsMs = SPIKE_FPS_MS.get().floatValue();
             highlightSeconds = HIGHLIGHT_SECONDS.get();
             worldMsRadius = WORLD_MS_RADIUS.get();
             worldMsMaxLabels = WORLD_MS_MAX_LABELS.get();

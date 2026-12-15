@@ -135,6 +135,13 @@ public class GuiSettings extends GuiWindow {
                 () -> Config.worldMsMinMs,
                 v -> Config.worldMsMinMs = (float) v,
                 millis));
+        entries.add(
+            Entry.number(
+                "lagfinder.settings.spike_fps",
+                new double[] { 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 25, 50, 100 },
+                () -> Config.spikeFpsMs,
+                v -> Config.spikeFpsMs = (float) v,
+                millis));
         if (!mc.hasSingleplayerServer()) {
             return;
         }

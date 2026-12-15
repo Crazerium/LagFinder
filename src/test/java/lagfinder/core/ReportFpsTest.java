@@ -3,7 +3,15 @@ package lagfinder.core;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.util.Map;
+
 import org.junit.Test;
+
+import lagfinder.client.ClientDescriber;
+import lagfinder.client.ClientDescriber.Task;
 
 public class ReportFpsTest {
 
@@ -20,6 +28,55 @@ public class ReportFpsTest {
         report.waitMs = new float[] { waitMs };
         report.frameCap = cap;
         return report;
+    }
+
+    @Test
+    public void frameScanKeepsClientWorkAndWaitsInTheLocalReport() throws IOException {
+        ClientDescriber client = new ClientDescriber();
+        Describer describer = new Describer() {
+            @Override
+            public void describe(Node leaf) {
+                client.describe(leaf);
+            }
+
+            @Override
+            public boolean expects(Category category) {
+                return false;
+            }
+
+            @Override
+            public Map<Integer, String> dimensionNames() {
+                return Map.of();
+            }
+        };
+        ProfileSession session = new ProfileSession(ScanMode.FPS, Thread.currentThread(), 5_000_000_000L, 1, describer);
+        session.startFor(ScanFocus.LAG);
+        session.setFrameCap(50);
+        for (int i = 0; i < 2; i++) {
+            long start = session.startNanos + i * 20_000_000L;
+            session.beginPeriod(start);
+            session.record(Category.CHUNK_UPDATES, Task.UPLOAD_CHUNKS, 2_000_000L);
+            session.record(Category.LIGHTING, Task.LIGHT_ENGINE, 500_000L);
+            session.addWait(8_000_000L);
+            session.endPeriod(start, 20_000_000L);
+        }
+
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        session.buildReport("local").write(bytes);
+        Report report = Report.read(new ByteArrayInputStream(bytes.toByteArray()));
+        assertEquals(ScanSide.CLIENT, report.side());
+        assertEquals(ScanFocus.LAG, report.focus);
+        assertEquals(2, report.periods);
+        assertEquals(50, report.frameCap, 0.001);
+        assertEquals(8, report.averageWaitMs(), 0.001);
+        assertTrue(report.heldToLimit());
+        ReportEntry mod = report.category(Category.CHUNK_UPDATES).children.get(0);
+        assertEquals("Embeddium", mod.name);
+        assertEquals(4, mod.totalMs, 0.001);
+        assertEquals(2, mod.calls);
+        assertEquals("lagfinder.frame.upload_chunks", mod.children.get(0).translationKey);
+        assertTrue(mod.children.get(0).children.isEmpty());
+        assertEquals(1, report.category(Category.LIGHTING).totalMs, 0.001);
     }
 
     @Test

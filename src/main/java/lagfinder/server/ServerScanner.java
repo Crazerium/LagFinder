@@ -150,7 +150,7 @@ public final class ServerScanner {
         worldStarts.clear();
         timesThings = focus == ScanFocus.LAG || focus == ScanFocus.STEADY;
         if (timesThings) {
-            EventTiming.install();
+            EventTiming.install(ScanMode.TPS);
         }
         ProfileSession.setServer(session);
         LagFinder.LOG.info(
@@ -215,7 +215,7 @@ public final class ServerScanner {
             }
         }
         ProfileSession.setServer(null);
-        EventTiming.uninstall();
+        EventTiming.uninstall(ScanMode.TPS);
         session = null;
         worldStarts.clear();
     }
@@ -415,7 +415,7 @@ public final class ServerScanner {
         ServerPlayer player = ownerPlayer(owner);
         if (player != null && canScan(player)) {
             if (timesThings) {
-                EventTiming.install();
+                EventTiming.install(ScanMode.TPS);
             }
             sendStatus(player, null);
             return true;
